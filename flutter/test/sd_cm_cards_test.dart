@@ -1,6 +1,7 @@
-import 'dart:io';
+﻿import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/screens/sd_cm_cards.dart';
 import 'package:flutter_hbb/screens/sd_cm_window.dart';
@@ -43,7 +44,7 @@ Widget _request({String profile = 'Profile: Default'}) => SdCmRequestCard(
       encrypted: 'E2E Encrypted',
     );
 
-Widget _session({bool connected = true, Widget? chat}) => SdCmSessionCard(
+Widget _session({bool connected = true, Widget? chat, String link = 'Relay · 106 ms'}) => SdCmSessionCard(
       name: 'Info',
       id: 'SaqibKhanBaloch',
       profile: 'Profile: Default',
@@ -52,6 +53,7 @@ Widget _session({bool connected = true, Widget? chat}) => SdCmSessionCard(
       stateLabel: connected ? 'Connected' : 'Disconnected',
       time: (s) => Text('00:07:51', style: s),
       pill: 'Encrypted',
+      link: link,
     );
 
 void main() {
@@ -360,6 +362,139 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('how the connection reached this computer, under "Encrypted"', () {
+    test('says relay or direct and the time', () {
+      expect(sdHostLinkText(relay: true, delay: 106), 'Relay · 106 ms');
+      expect(sdHostLinkText(relay: false, delay: 14), 'Direct · 14 ms');
+    });
+
+    test('before the time is measured there is none, and when the core did not say there is no line', () {
+      expect(sdHostLinkText(relay: true, delay: 0), 'Relay');
+      expect(sdHostLinkText(relay: null, delay: 0), '');
+      expect(sdHostLinkText(relay: null, delay: 50), '', reason: 'a time without the way is not told');
+    });
+
+    SdCmSessionCard card(String link) => SdCmSessionCard(
+          name: 'SKB',
+          id: 'SaqibKhanBaloch',
+          profile: 'Profile: Full Access',
+          connected: true,
+          stateLabel: 'Connected',
+          time: (s) => Text('00:07:51', style: s),
+          pill: 'Encrypted',
+          link: link,
+        );
+
+    testWidgets('the card shows it as a pill under "Encrypted", ending where that one ends, and whole', (tester) async {
+      for (final text in ['Relay · 106 ms', 'Relay · 1234 ms', 'Direct · 14 ms', 'Relay']) {
+        await tester.pumpWidget(_app(card(text), width: kSdCmCompactSize.width - 14));
+        final link = tester.getRect(find.byKey(const ValueKey('sd-cm-link')));
+        final encrypted = tester.getRect(find.ancestor(of: find.text('Encrypted'), matching: find.byType(SdCmPill)).first);
+        expect(find.text(text), findsOneWidget);
+        expect(tester.renderObject<RenderParagraph>(find.text(text)).didExceedMaxLines, isFalse, reason: 'not cut: $text');
+        expect(link.top, greaterThan(encrypted.bottom), reason: 'under it, not beside it');
+        expect((link.right - encrypted.right).abs(), lessThan(0.5));
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('with no link there is no line and the card is as it was', (tester) async {
+      await tester.pumpWidget(_app(card(''), width: kSdCmCompactSize.width - 14));
+      expect(find.byKey(const ValueKey('sd-cm-link')), findsNothing);
+      final without = tester.getSize(find.byKey(const ValueKey('sd-cm-session-card'))).height;
+      await tester.pumpWidget(_app(card('Relay · 106 ms'), width: kSdCmCompactSize.width - 14));
+      expect(tester.getSize(find.byKey(const ValueKey('sd-cm-session-card'))).height, greaterThan(without));
+    });
+  });
+  group('the strip of tabs (more than one computer in the window)', () {
+    const items = [
+      SdCmTabItem(key: '1', name: 'Info', request: false),
+      SdCmTabItem(key: '2', name: 'SaqibKhanBaloch', request: true),
+      SdCmTabItem(key: '3', name: 'Reception', request: false, unread: 3),
+      SdCmTabItem(key: '4', name: 'Gone', request: false, ended: true),
+    ];
+    Widget strip({String? selected = '1', ValueChanged<String>? onSelect}) =>
+        SdCmSessionTabs(items: items, selected: selected, onSelect: onSelect ?? (_) {}, requestLabel: 'Request');
+
+    testWidgets('one pill for each computer: a connection is a name, a request has the word "Request"', (tester) async {
+      await tester.pumpWidget(_app(strip(), width: 400));
+      expect(find.text('Info'), findsOneWidget);
+      expect(find.text('SaqibKhanBaloch'), findsOneWidget);
+      expect(find.text('REQUEST'), findsOneWidget, reason: 'only the request carries the tag');
+      expect(find.byKey(const ValueKey('sd-cm-tab-3')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a tap on a pill says which computer was picked', (tester) async {
+      final picked = <String>[];
+      await tester.pumpWidget(_app(strip(onSelect: picked.add), width: 400));
+      await tester.tap(find.byKey(const ValueKey('sd-cm-tab-2')));
+      await tester.tap(find.byKey(const ValueKey('sd-cm-tab-1')));
+      expect(picked, ['2', '1']);
+    });
+
+    testWidgets('the unread messages of a connection are counted on its pill', (tester) async {
+      await tester.pumpWidget(_app(strip(), width: 400));
+      expect(find.descendant(of: find.byKey(const ValueKey('sd-cm-tab-unread-3')), matching: find.text('3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sd-cm-tab-unread-1')), findsNothing);
+    });
+
+    testWidgets('the one on view is lifted: a request pill gets the amber fill, a connection the card colour; the others have none', (tester) async {
+      BoxDecoration of(String key) => tester.widget<Container>(find.descendant(of: find.byKey(ValueKey('sd-cm-tab-$key')), matching: find.byType(Container)).first).decoration as BoxDecoration;
+      await tester.pumpWidget(_app(strip(selected: '2'), width: 400));
+      expect(of('2').color, SdCmColors.light.amberSoft);
+      expect(of('1').color, Colors.transparent);
+      await tester.pumpWidget(_app(strip(selected: '1'), width: 400));
+      expect(of('1').color, SdCmColors.light.card);
+      expect(of('2').color, Colors.transparent);
+    });
+
+    testWidgets('it is exactly the height the window reserves for it, and a long row scrolls instead of overflowing', (tester) async {
+      await tester.pumpWidget(_app(strip(), width: 400));
+      expect(tester.getSize(find.byKey(const ValueKey('sd-cm-tabs'))).height, kSdCmTabsHeight);
+      await tester.pumpWidget(_app(
+          SdCmSessionTabs(
+              items: [for (var i = 0; i < 12; i++) SdCmTabItem(key: '$i', name: 'A computer with a long name $i', request: i.isOdd)],
+              selected: '0',
+              onSelect: (_) {},
+              requestLabel: 'Request'),
+          width: 400));
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('draws in ${brightness.name} mode', (tester) async {
+        await tester.pumpWidget(_app(strip(), brightness: brightness, width: 400));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a request inside the docked window (with the strip, with "Accept and elevate") still fits it, so the buttons need no scrolling', (tester) async {
+      // the card area of the docked window with the strip: its height, less the title bar and the strip
+      final room = kSdCmCompactSize.height + kSdCmMultiRoom - kSdTitleBarHeight - kSdCmTabsHeight;
+      Widget request() => Column(key: const ValueKey('window'), children: [
+            _request(),
+            SdCmTileGrid(title: 'Allow', hint: 'Tap to toggle', tiles: _tiles()),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: Column(children: [
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(label: 'Accept and elevate', kind: SdCmBtnKind.dark, onTap: () {})),
+                Row(children: [
+                  Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(label: 'Accept', kind: SdCmBtnKind.amber, onTap: () {}))),
+                  Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(label: 'Dismiss', kind: SdCmBtnKind.outline, onTap: () {}))),
+                ]),
+              ]).paddingOnlyBottom(8),
+            ),
+          ]);
+      await tester.pumpWidget(_app(request(), width: kSdCmCompactSize.width));
+      final h = tester.getSize(find.byKey(const ValueKey('window'))).height;
+      // ignore: avoid_print
+      print('REQUEST IN DOCKED WINDOW content=$h room=$room');
+      expect(h, lessThanOrEqualTo(room));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   test('the colours of the design: amber on, green connected, red recording and disconnect', () {

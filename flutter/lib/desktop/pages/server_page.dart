@@ -234,8 +234,12 @@ class ConnectionManagerState extends State<ConnectionManager>
                   ],
                 );
               },
-              pageViewBuilder: (pageView) => LayoutBuilder(
+              pageViewBuilder: (pagesOnly) => LayoutBuilder(
                 builder: (context, constrains) {
+                  // more than one computer (new look): the strip of tabs on top of the cards, one pill for each connection and each request
+                  final pageView = SdLook.enabled && serverModel.clients.length > 1
+                      ? Column(children: [const _SdCmTabsBar(), Expanded(child: pagesOnly)])
+                      : pagesOnly;
                   var borderWidth = 0.0;
                   if (constrains.maxWidth >
                       kConnectionManagerWindowSizeClosedChat.width) {
@@ -373,6 +377,36 @@ class ConnectionManagerState extends State<ConnectionManager>
   }
 }
 
+/// The strip of tabs of the host window (new look) when it holds more than one computer: who is connected and who is asking, and a tap shows that one.
+class _SdCmTabsBar extends StatelessWidget {
+  const _SdCmTabsBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final model = Provider.of<ServerModel>(context);
+    return Obx(() {
+      final tabs = model.tabController.state.value;
+      final items = <SdCmTabItem>[];
+      for (final tab in tabs.tabs) {
+        final c = model.clients.firstWhereOrNull((c) => c.id.toString() == tab.key);
+        if (c == null) continue;
+        items.add(SdCmTabItem(
+            key: tab.key,
+            name: c.name.isNotEmpty ? c.name : c.peerId,
+            request: !c.authorized,
+            ended: c.disconnected,
+            unread: c.unreadChatMessageCount.value));
+      }
+      return SdCmSessionTabs(
+        items: items,
+        selected: tabs.selected < tabs.tabs.length ? tabs.tabs[tabs.selected].key : null,
+        requestLabel: translate('Request'),
+        onSelect: (key) => model.tabController.jumpToByKey(key),
+      );
+    });
+  }
+}
+
 Widget buildConnectionCard(Client client) {
   if (SdLook.enabled) return _buildSdConnectionCard(client);
   return Consumer<ServerModel>(
@@ -407,7 +441,8 @@ Widget buildConnectionCard(Client client) {
 Widget _buildSdConnectionCard(Client client) {
   return Consumer<ServerModel>(
     builder: (context, value, child) {
-      final compact = sdCmCompact;
+      // each card is drawn as what it is: a request that waits is the request card even inside the docked window of a connection that is going
+      final compact = client.authorized;
       final canSwitch = !(client.type_() == ClientType.file ||
           client.type_() == ClientType.portForward ||
           client.type_() == ClientType.terminal ||
@@ -474,6 +509,8 @@ Widget _sdSessionCard(Client client, Widget Function(TextStyle style) time) {
     stateLabel: translate(client.disconnected ? 'Disconnected' : 'Connected'),
     time: time,
     pill: type == ClientType.remote ? encrypted : '${translate(_sdKindName(client))} ${String.fromCharCode(0x00B7)} $encrypted',
+    // how the connection reached this computer and how fast it is, under "Encrypted" (the core tells: `sd_link.rs`)
+    link: sdHostLinkText(relay: client.sdRelay, delay: client.sdDelay, relayWord: translate('Relay'), directWord: translate('Direct')),
   );
 }
 

@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/screens/sd_cm_cards.dart' show kSdCmTabsHeight;
 import 'package:window_manager/window_manager.dart';
 
 // The host window ("connection manager") in the new look.
@@ -12,24 +13,35 @@ import 'package:window_manager/window_manager.dart';
 // 420 x 500: the request card (who, what, the two labels), the permissions and Accept / Dismiss, with "Accept and elevate" above them, all show
 // The height is the least: the window grows with what it shows (see sdFitCmWindow), the width stays.
 const Size kSdCmRequestSize = Size(420, 500);
-// 490 high: the card with the profile and the time, the permissions, the recording row and Disconnect all show; "Elevate" or a voice call make it higher
-const Size kSdCmCompactSize = Size(400, 490);
+// 520 high: the card with the profile, the time and how it is connected, the permissions, the recording row and Disconnect all show; "Elevate" or a
+// voice call make it higher
+const Size kSdCmCompactSize = Size(400, 520);
 const Size kSdCmCompactChatSize = Size(800, 520);
 
 /// The gap between the docked window and the corner of the screen it sits in.
 const double kSdCmDockMargin = 12;
 
-/// True while every connection of this computer is accepted (and there is one): the window is then the small docked one.
+/// True while at least one connection of this computer is accepted: the window is then the small docked one. A request that comes while one is going
+/// is a tab in that window (see `SdCmSessionTabs`), not a card of its own in the middle of the screen over the work of the person at this computer.
 bool sdCmCompact = false;
 
-/// Whether the window is the small docked one, given whether each connection is accepted yet.
-bool sdCmShouldBeCompact(Iterable<bool> accepted) => accepted.isNotEmpty && accepted.every((a) => a);
+/// True while the window holds more than one computer (connections and requests): the strip of tabs on top takes [kSdCmMultiRoom] more height.
+bool sdCmMulti = false;
 
-/// Where the window sits: a request in the middle of the screen, a connection at the bottom right.
+/// The strip of tabs, and a little more so a request with "Accept and elevate" fits in the docked window without scrolling.
+const double kSdCmMultiRoom = kSdCmTabsHeight + 8;
+
+/// Whether the window is the small docked one, given whether each connection is accepted yet.
+bool sdCmShouldBeCompact(Iterable<bool> accepted) => accepted.any((a) => a);
+
+/// Where the window sits: a request alone in the middle of the screen, a connection at the bottom right.
 Alignment get sdCmAlignment => sdCmCompact ? Alignment.bottomRight : Alignment.center;
 
 /// How big the window is now, with the chat closed or open.
-Size sdCmSize({required bool chatOpen}) => sdCmCompact ? (chatOpen ? kSdCmCompactChatSize : kSdCmCompactSize) : kSdCmRequestSize;
+Size sdCmSize({required bool chatOpen}) {
+  final base = sdCmCompact ? (chatOpen ? kSdCmCompactChatSize : kSdCmCompactSize) : kSdCmRequestSize;
+  return sdCmMulti ? Size(base.width, base.height + kSdCmMultiRoom) : base;
+}
 
 /// [top] at the top, [bottom] pinned at the bottom of the space it is given; when the two do not fit it scrolls instead of overflowing (the
 /// "bottom overflowed by 1 pixel" stripe of a window a little too low). The host card of both windows is built with it.
@@ -148,12 +160,14 @@ Future<void> sdPlaceCmWindow(Size size) async {
   }
 }
 
-/// The connections changed: become the request card or the small docked window. The window is made invisible while it moves, so it never slides
-/// across the screen. [chatOpen]: the chat is open beside the connection.
-Future<void> sdSwitchCmMode(bool compact, {bool chatOpen = false}) async {
-  if (compact == sdCmCompact) return;
+/// The connections changed: become the request card or the small docked window, with room for the strip of tabs when there is more than one computer.
+/// The window is made invisible while it moves, so it never slides across the screen. [chatOpen]: the chat is open beside the connection.
+Future<void> sdSwitchCmMode(bool compact, {bool multi = false, bool chatOpen = false}) async {
+  if (compact == sdCmCompact && multi == sdCmMulti) return;
+  final moves = compact != sdCmCompact;
   sdCmCompact = compact;
-  final shown = await windowManager.getOpacity() != 0;
+  sdCmMulti = multi;
+  final shown = moves && await windowManager.getOpacity() != 0;
   if (shown) await windowManager.setOpacity(0);
   await sdPlaceCmWindow(sdCmSize(chatOpen: chatOpen && compact));
   if (shown) await windowManager.setOpacity(1);

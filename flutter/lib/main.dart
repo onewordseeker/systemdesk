@@ -355,8 +355,10 @@ Future<void> _showCmWindowSd({required bool isStartup}) async {
     try {
       final clients = jsonDecode(await bind.cmGetClientsState()) as List<dynamic>;
       sdCmCompact = sdCmShouldBeCompact(clients.map((c) => c['authorized'] == true));
+      sdCmMulti = clients.length > 1;
     } catch (_) {
       sdCmCompact = false;
+      sdCmMulti = false;
     }
     await windowManager.setOpacity(0);
     await windowManager.waitUntilReadyToShow(

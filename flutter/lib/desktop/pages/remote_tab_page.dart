@@ -11,6 +11,7 @@ import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/screens/sd_look.dart';
 import 'package:flutter_hbb/screens/sd_rec_tag.dart';
+import 'package:flutter_hbb/screens/sd_session_chips.dart';
 import 'package:flutter_hbb/screens/sd_toolbar.dart';
 import 'package:flutter_hbb/desktop/pages/remote_page.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
@@ -142,6 +143,8 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             _RelativeMouseModeHint(tabController: tabController),
+            // how the open computer is connected and how fast: in the bar, not over its screen (where its own host window docks)
+            if (SdLook.enabled) _SdSelectedLinkPill(tabController: tabController),
           ],
         ),
         afterTabs: const AddButton(),
@@ -576,6 +579,23 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
 
 /// A widget that displays a hint in the tab bar when relative mouse mode is active.
 /// This helps users remember how to exit relative mouse mode.
+/// The link pill (`SdLinkPill`) of the computer whose tab is selected; nothing while no computer is open. "Encrypted" is left out in a narrow window.
+class _SdSelectedLinkPill extends StatelessWidget {
+  final DesktopTabController tabController;
+
+  const _SdSelectedLinkPill({Key? key, required this.tabController}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      if (tabController.state.value.tabs.isEmpty) return const SizedBox.shrink();
+      final page = tabController.state.value.selectedTabInfo.page;
+      if (page is! RemotePage) return const SizedBox.shrink();
+      return SdLinkPill(id: page.id, ffi: page.ffi, full: MediaQuery.of(context).size.width >= 900);
+    });
+  }
+}
+
 class _RelativeMouseModeHint extends StatelessWidget {
   final DesktopTabController tabController;
 

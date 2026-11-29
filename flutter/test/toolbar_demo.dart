@@ -7,7 +7,6 @@ import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/screens/sd_look.dart';
-import 'package:flutter_hbb/screens/sd_session_chips.dart';
 import 'package:flutter_hbb/screens/sd_toolbar.dart';
 import 'package:flutter_hbb/services/time_left.dart';
 import 'package:provider/provider.dart';
@@ -46,7 +45,6 @@ void main() async {
     ],
     child: Stack(children: [
       const _Screen(),
-      SdSessionChips(id: 'demo', ffi: ffi),
       Overlay(initialEntries: [
         OverlayEntry(
           builder: (context) => RemoteToolbar(

@@ -199,6 +199,9 @@ pub trait InvokeUiCM: Send + Clone + 'static + Sized {
     fn update_voice_call_state(&self, client: &Client);
 
     fn file_transfer_log(&self, action: &str, log: &str);
+
+    // SystemDesk: how connection `id` reached this computer and how fast it is; only the Flutter window shows it
+    fn sd_link(&self, _id: i32, _relay: bool, _delay: u32) {}
 }
 
 impl<T: InvokeUiCM> Deref for ConnectionManager<T> {
@@ -627,6 +630,9 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 }
                                 Data::FileTransferLog((action, log)) => {
                                     self.cm.ui_handler.file_transfer_log(&action, &log);
+                                }
+                                Data::SdLink { id, relay, delay } => {
+                                    self.cm.ui_handler.sd_link(id, relay, delay);
                                 }
                                 #[cfg(target_os = "windows")]
                                 Data::ClipboardFile(_clip) => {

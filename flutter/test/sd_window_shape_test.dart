@@ -91,6 +91,13 @@ void main() {
       expect(sdHostTitle(connected: true), 'Active Session');
     });
 
+    test('with several computers in the window it follows the one on view, else "connected" once any is accepted', () {
+      expect(sdHostTitleConnected(accepted: [true, false], selectedAccepted: false), isFalse, reason: 'the request is on view');
+      expect(sdHostTitleConnected(accepted: [true, false], selectedAccepted: true), isTrue);
+      expect(sdHostTitleConnected(accepted: [true, false]), isTrue, reason: 'nothing on view yet: a connection is going');
+      expect(sdHostTitleConnected(accepted: [false]), isFalse);
+    });
+
     testWidgets('the brand shows the words it is given, and "SystemDesk" when it is given none', (tester) async {
       await tester.pumpWidget(_app(const Column(children: [SdTitleBrand(strong: true, title: 'Active Session'), SdTitleBrand()])));
       expect(find.text('Active Session'), findsOneWidget);

@@ -424,6 +424,7 @@ async fn create_relay_connection_(
         ..Default::default()
     });
     stream.send(&msg_out).await?;
+    crate::sd_link::mark_relay(peer_addr);
     create_tcp_connection(server, stream, peer_addr, secure, meta).await?;
     Ok(())
 }

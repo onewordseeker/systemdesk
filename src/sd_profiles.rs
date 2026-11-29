@@ -638,6 +638,17 @@ mod tests {
     }
 
     #[test]
+    fn a_password_sealed_the_way_the_app_seals_it_is_found_at_the_login() {
+        let mut v = vec![];
+        apply(&mut v, set("Support", "support-pw", support()), super::seal).unwrap();
+        assert!(v[0].secret.starts_with("00") && !v[0].secret.contains("support-pw"), "kept encrypted, not as typed");
+        let sent = h1("support-pw", "salt-1");
+        assert_eq!(find(&v, "salt-1", super::open, |c| c == &sent[..]).map(|p| p.name.as_str()), Some("Support"));
+        let wrong = h1("support-pX", "salt-1");
+        assert!(find(&v, "salt-1", super::open, |c| c == &wrong[..]).is_none());
+    }
+
+    #[test]
     fn when_two_profiles_share_a_password_the_chosen_one_is_found() {
         let mut v = standard();
         for p in v.iter_mut().filter(|p| p.name == "Default" || p.name == "Full Access") {

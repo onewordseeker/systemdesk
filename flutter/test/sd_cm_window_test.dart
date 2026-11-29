@@ -16,18 +16,26 @@ Future<void> _show(WidgetTester tester, Widget child, Size size) async {
 Widget _block(double h, Key key) => SizedBox(key: key, height: h, child: const ColoredBox(color: Colors.amber));
 
 void main() {
-  tearDown(() => sdCmCompact = false);
+  tearDown(() {
+    sdCmCompact = false;
+    sdCmMulti = false;
+  });
 
   group('which window', () {
-    test('a request (a connection not accepted yet) is the big card in the middle of the screen', () {
+    test('a request alone (nothing accepted yet) is the big card in the middle of the screen', () {
       expect(sdCmShouldBeCompact([false]), isFalse);
-      expect(sdCmShouldBeCompact([true, false]), isFalse, reason: 'one still asks: the request comes first');
+      expect(sdCmShouldBeCompact([false, false]), isFalse);
       sdCmCompact = false;
       expect(sdCmAlignment, Alignment.center);
       expect(sdCmSize(chatOpen: false), kSdCmRequestSize);
     });
 
-    test('once every connection is accepted it is the small window at the bottom right', () {
+    test('a request that comes while a connection is going does not take the screen: the small window stays where it is', () {
+      expect(sdCmShouldBeCompact([true, false]), isTrue);
+      expect(sdCmShouldBeCompact([false, true]), isTrue);
+    });
+
+    test('as soon as one connection is accepted it is the small window at the bottom right', () {
       expect(sdCmShouldBeCompact([true]), isTrue);
       expect(sdCmShouldBeCompact([true, true]), isTrue);
       sdCmCompact = true;
@@ -36,13 +44,23 @@ void main() {
       expect(sdCmSize(chatOpen: true), kSdCmCompactChatSize);
     });
 
+    test('with more than one computer in it the window has room for the strip of tabs, and keeps its width', () {
+      sdCmCompact = true;
+      sdCmMulti = true;
+      expect(sdCmSize(chatOpen: false), Size(kSdCmCompactSize.width, kSdCmCompactSize.height + kSdCmMultiRoom));
+      expect(sdCmSize(chatOpen: true), Size(kSdCmCompactChatSize.width, kSdCmCompactChatSize.height + kSdCmMultiRoom));
+      sdCmCompact = false;
+      expect(sdCmSize(chatOpen: false), Size(kSdCmRequestSize.width, kSdCmRequestSize.height + kSdCmMultiRoom), reason: 'two requests, none accepted: still the card in the middle, with its strip');
+      sdCmMulti = false;
+      expect(sdCmSize(chatOpen: false), kSdCmRequestSize);
+    });
+
     test('no connection: nothing asks for the small window', () {
       expect(sdCmShouldBeCompact(const []), isFalse);
     });
 
-    test('the small window is smaller than the card, and its chat opens as wide again', () {
+    test('the small window is narrower than the card, and its chat opens as wide again', () {
       expect(kSdCmCompactSize.width, lessThan(kSdCmRequestSize.width));
-      expect(kSdCmCompactSize.height, lessThan(kSdCmRequestSize.height));
       expect(kSdCmCompactChatSize.width, kSdCmCompactSize.width * 2, reason: 'the chat page is as wide as the window; the layout splits them evenly');
     });
   });

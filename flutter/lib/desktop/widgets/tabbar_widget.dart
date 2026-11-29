@@ -607,9 +607,9 @@ class _DesktopTabState extends State<DesktopTab>
     }
   }
 
-  /// The new design's title bar: a plain bar with the name and the window buttons. The main window has it always, the approval window while it has
-  /// one request.
-  bool get _sdTitleBar => tabType == DesktopTabType.main || (tabType == DesktopTabType.cm && state.value.tabs.length <= 1);
+  /// The new design's title bar: a plain bar with the name and the window buttons. The main window has it always, and so does the host window: with
+  /// more than one computer in it the tabs are a strip inside the window (`SdCmSessionTabs`), not in the bar.
+  bool get _sdTitleBar => tabType == DesktopTabType.main || tabType == DesktopTabType.cm;
 
   /// Check whether to show ListView
   ///

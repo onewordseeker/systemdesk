@@ -1559,6 +1559,13 @@ pub mod connection_manager {
         fn file_transfer_log(&self, action: &str, log: &str) {
             self.push_event("cm_file_transfer_log", &[(action, log)]);
         }
+
+        fn sd_link(&self, id: i32, relay: bool, delay: u32) {
+            self.push_event(
+                "sd_link",
+                &[("id", &id.to_string()), ("relay", &relay.to_string()), ("delay", &delay.to_string())],
+            );
+        }
     }
 
     impl FlutterHandler {

@@ -632,6 +632,14 @@ class ServerModel with ChangeNotifier {
     }
   }
 
+  /// The core tells how connection `id` reached this computer and how fast it is (event `sd_link`, from `sd_link.rs`).
+  void sdOnLink(Map<String, dynamic> evt) {
+    final id = int.tryParse('${evt['id']}');
+    final client = _clients.firstWhereOrNull((c) => c.id == id);
+    if (client == null) return;
+    if (client.sdSetLink(relay: '${evt['relay']}' == 'true', delay: int.tryParse('${evt['delay']}') ?? 0)) notifyListeners();
+  }
+
   // SystemDesk remote approval: a person connected with a Full access profile may answer other people's requests (see sd_remote_approval.dart)
   final SdApprovalHub _sdApprovals = SdApprovalHub();
 
@@ -682,12 +690,14 @@ class ServerModel with ChangeNotifier {
     return done;
   }
 
-  /// The new look: the host window is a request card in the middle of the screen until every connection is accepted, then the small docked window.
+  /// The new look: the host window is a request card in the middle of the screen until a connection is accepted, then the small docked window, which
+  /// keeps every later request and connection as a tab (more than one computer: room for the strip of tabs).
   void _sdSyncCm() {
     if (!SdLook.enabled || desktopType != DesktopType.cm || _clients.isEmpty) return;
     final compact = sdCmShouldBeCompact(_clients.map((c) => c.authorized));
-    if (compact == sdCmCompact) return;
-    sdSwitchCmMode(compact, chatOpen: parent.target?.chatModel.isShowCMSidePage ?? false);
+    final multi = _clients.length > 1;
+    if (compact == sdCmCompact && multi == sdCmMulti) return;
+    sdSwitchCmMode(compact, multi: multi, chatOpen: parent.target?.chatModel.isShowCMSidePage ?? false);
   }
 
   void _addTab(Client client) {
@@ -698,7 +708,11 @@ class ServerModel with ChangeNotifier {
         onTap: () {},
         page: desktop.buildConnectionCard(client)));
     Future.delayed(Duration.zero, () async {
-      if (!hideCm) windowOnTop(null);
+      if (!hideCm) {
+        // a request that comes while the window is minimized brings it back: the person at this computer has to see who is asking
+        if (SdLook.enabled && desktopType == DesktopType.cm && await windowManager.isMinimized()) await windowManager.restore();
+        windowOnTop(null);
+      }
     });
     // Only do the hidden task when on Desktop. (The new look keeps the small docked window on screen while the connection is going.)
     if (client.authorized && isDesktop && !SdLook.enabled) {
@@ -950,6 +964,19 @@ class Client {
 
   /// SystemDesk: the permission profile this connection has (the one whose password was used, else the one chosen for the computer); empty when unknown
   String sdProfile = '';
+
+  /// SystemDesk: how the connection reached this computer (true: through the relay, false: direct, null: not told yet) and how fast it is in ms (0: not
+  /// measured yet). Told by the computer's core (`sd_link.rs`), shown in the pill of the connection card.
+  bool? sdRelay;
+  int sdDelay = 0;
+
+  /// Takes what the core told; true when it differs from what was known.
+  bool sdSetLink({required bool relay, required int delay}) {
+    if (sdRelay == relay && sdDelay == delay) return false;
+    sdRelay = relay;
+    sdDelay = delay;
+    return true;
+  }
 
   RxInt unreadChatMessageCount = 0.obs;
 

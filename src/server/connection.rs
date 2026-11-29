@@ -392,6 +392,8 @@ pub struct Connection {
     lock_after_session_end: bool,
     // SystemDesk: the permission profile whose password let this peer in (None = the computer's own password or the one-time password)
     sd_profile: Option<crate::sd_profiles::Profile>,
+    // SystemDesk: how this connection reached the computer (relay or direct) and what the host window was last told about its speed
+    sd_link: crate::sd_link::Link,
     show_remote_cursor: bool,
     // by peer
     ip: String,
@@ -611,6 +613,7 @@ impl Connection {
             network_delay: 0,
             lock_after_session_end: false,
             sd_profile: None,
+            sd_link: Default::default(),
             show_remote_cursor: false,
             follow_remote_cursor: false,
             follow_remote_window: false,
@@ -1550,6 +1553,7 @@ impl Connection {
 
     async fn on_open(&mut self, addr: SocketAddr) -> bool {
         log::debug!("#{} Connection opened from {}.", self.inner.id, addr);
+        self.sd_link.relay = crate::sd_link::take_relay(&addr);
         if !self.check_whitelist(&addr).await {
             return false;
         }
@@ -2437,6 +2441,19 @@ impl Connection {
             from_switch: self.from_switch,
             sd_profile: self.sd_profile_label(),
         });
+        self.sd_send_link(true);
+    }
+
+    // SystemDesk: tell the host window how this connection reached us and how fast it is (0: not measured yet); `force` after every Login
+    fn sd_send_link(&mut self, force: bool) {
+        let delay = self.network_delay;
+        if self.sd_link.due(delay, force) {
+            self.send_to_cm(ipc::Data::SdLink {
+                id: self.inner.id(),
+                relay: self.sd_link.relay,
+                delay,
+            });
+        }
     }
 
     // SystemDesk: the permission profile this connection has: the one whose password was used, else the one chosen for the computer
@@ -2649,6 +2666,13 @@ impl Connection {
                 return true;
             }
         }
+        // a profile is a password its owner made on purpose, so it works whatever the general password mode is, and it is looked at before the
+        // computer's own permanent password: a password that is both gets the permissions of its profile, not the ones chosen on the home screen
+        if let Some(p) = self.sd_matching_profile() {
+            self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
+            self.sd_profile = Some(p);
+            return true;
+        }
         if password::permanent_enabled() || allow_permanent_password {
             let print_fallback = || {
                 if allow_permanent_password && !password::permanent_enabled() {
@@ -2678,12 +2702,6 @@ impl Connection {
                 }
             }
         }
-        // a profile is a password its owner made on purpose, so it works whatever the general password mode is
-        if let Some(p) = self.sd_matching_profile() {
-            self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
-            self.sd_profile = Some(p);
-            return true;
-        }
         false
     }
 
@@ -2695,7 +2713,12 @@ impl Connection {
     // SystemDesk: a peer that came in with a profile's password gets that profile's permissions (and not the computer's general ones)
     fn sd_apply_profile(&mut self) {
         let Some(p) = self.sd_profile.as_ref() else {
-            log::info!("#{} no profile password: the computer's own permissions (profile \"{}\")", self.inner.id(), crate::sd_profiles::active_name_host());
+            log::info!(
+                "#{} no profile password ({:?}): the computer's own permissions (profile \"{}\")",
+                self.inner.id(),
+                self.conn_audit_primary_auth,
+                crate::sd_profiles::active_name_host()
+            );
             return;
         };
         let perms = p.perms.clone();
@@ -3226,6 +3249,7 @@ impl Connection {
                         .unwrap()
                         .user_network_delay(self.inner.id(), new_delay);
                     self.network_delay = new_delay;
+                    self.sd_send_link(false);
                 }
             }
         } else if let Some(message::Union::SwitchSidesResponse(_s)) = msg.union {

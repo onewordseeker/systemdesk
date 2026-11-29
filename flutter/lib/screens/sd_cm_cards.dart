@@ -237,8 +237,12 @@ class SdCmSessionCard extends StatelessWidget {
     required this.stateLabel,
     required this.time,
     required this.pill,
+    this.link = '',
   });
   final String name, id, profile, stateLabel, pill;
+
+  /// how the connection reached this computer and how fast it is ("Relay · 106 ms"), under the pill; nothing when it is empty
+  final String link;
   final Widget? avatar;
 
   /// the chat (or file transfer) button, when the connection has one
@@ -278,7 +282,125 @@ class SdCmSessionCard extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(child: Align(alignment: Alignment.centerRight, child: SdCmPill(pill, fill: c.greenSoft, line: c.greenLine, fg: c.greenTxt, fontSize: 11.5, weight: FontWeight.w500))),
         ]),
+        if (link.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: SdCmPill(link, key: const ValueKey('sd-cm-link'), fill: c.chipFill, line: c.cardLine, fg: c.chipTxt, fontSize: 11.5, weight: FontWeight.w500),
+          ),
+        ],
       ]),
+    );
+  }
+}
+
+/// The words of the pill under "Encrypted" on the card of a connection: how it reached this computer and how fast it is ("Relay · 106 ms").
+/// Empty when the core did not say (an older one, or nothing yet): the card then has no such line. [delay] 0: not measured yet, so no time.
+String sdHostLinkText({required bool? relay, required int delay, String relayWord = 'Relay', String directWord = 'Direct'}) {
+  if (relay == null) return '';
+  return [relay ? relayWord : directWord, if (delay > 0) '$delay ms'].join(' ${String.fromCharCode(0x00B7)} ');
+}
+
+/// One computer in the strip of [SdCmSessionTabs]: a connection that is going, or a request that waits for an answer.
+class SdCmTabItem {
+  const SdCmTabItem({required this.key, required this.name, required this.request, this.ended = false, this.unread = 0});
+  final String key, name;
+
+  /// still a request (nothing accepted yet)
+  final bool request;
+
+  /// the connection has ended (it stays in the strip until the person closes it)
+  final bool ended;
+
+  /// messages that were not read
+  final int unread;
+}
+
+/// How tall the strip of [SdCmSessionTabs] is; a window that shows it is this much higher.
+const double kSdCmTabsHeight = 48;
+
+/// The strip at the top of the host window when more than one computer is connected or asks: one pill for each, the one on view lifted. A connection
+/// that is going has a green dot, a request an amber "Request" tag, so a second request never needs a window of its own (it used to move the whole
+/// window to the middle of the screen).
+class SdCmSessionTabs extends StatelessWidget {
+  const SdCmSessionTabs({super.key, required this.items, required this.selected, required this.onSelect, required this.requestLabel});
+  final List<SdCmTabItem> items;
+
+  /// the [SdCmTabItem.key] on view
+  final String? selected;
+  final ValueChanged<String> onSelect;
+
+  /// the word on the pill of a request ("Request")
+  final String requestLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = SdCmColors.of(context);
+    return Container(
+      key: const ValueKey('sd-cm-tabs'),
+      height: kSdCmTabsHeight,
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider))),
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: kSdCmSide - 4, vertical: 9),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        itemBuilder: (context, i) => _SdCmTabPill(item: items[i], on: items[i].key == selected, requestLabel: requestLabel, onTap: () => onSelect(items[i].key)),
+      ),
+    );
+  }
+}
+
+class _SdCmTabPill extends StatelessWidget {
+  const _SdCmTabPill({required this.item, required this.on, required this.requestLabel, required this.onTap});
+  final SdCmTabItem item;
+  final bool on;
+  final String requestLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = SdCmColors.of(context);
+    final request = item.request;
+    final dot = item.ended ? c.red : (request ? c.amber : c.green);
+    final fill = on ? (request ? c.amberSoft : c.card) : Colors.transparent;
+    final line = on ? (request ? c.amberLine : c.cardLine) : Colors.transparent;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        key: ValueKey('sd-cm-tab-${item.key}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(999), border: Border.all(color: line)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: dot)),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 120),
+              child: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: sdTs(13, on ? FontWeight.w600 : FontWeight.w400, on ? c.ink : c.sub, lh: 1.2)),
+            ),
+            if (request) ...[
+              const SizedBox(width: 8),
+              Text(requestLabel.toUpperCase(), maxLines: 1, style: sdTs(10.5, FontWeight.w700, c.amberTxt, lh: 1.0, ls: 0.6)),
+            ],
+            if (item.unread > 0) ...[
+              const SizedBox(width: 8),
+              Container(
+                key: ValueKey('sd-cm-tab-unread-${item.key}'),
+                constraints: const BoxConstraints(minWidth: 16),
+                height: 16,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: c.red, borderRadius: BorderRadius.circular(999)),
+                child: Text('${item.unread}', style: sdTs(10.5, FontWeight.w700, Colors.white, lh: 1.0)),
+              ),
+            ],
+          ]),
+        ),
+      ),
     );
   }
 }

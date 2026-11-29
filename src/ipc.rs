@@ -413,6 +413,12 @@ pub enum Data {
     #[cfg(windows)]
     ControlledSessionCount(usize),
     CmErr(String),
+    // SystemDesk: how connection `id` reached this computer (through the relay or direct) and how fast it is (`delay` in ms, 0: not measured yet)
+    SdLink {
+        id: i32,
+        relay: bool,
+        delay: u32,
+    },
     // CM-side file reading responses (Windows only)
     // These are sent from CM back to Connection when CM handles file reading
     /// Response to ReadFile: contains initial file list or error
