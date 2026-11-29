@@ -276,7 +276,7 @@ void main() {
           _request(),
           SdCmTileGrid(title: 'Allow', hint: 'Tap to toggle', tiles: _tiles()),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, kSdCmEdgePad - 3 - 8),
             child: Column(children: [
               if (elevate) Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(label: 'Accept and elevate', kind: SdCmBtnKind.dark, onTap: () {})),
               Row(children: [
@@ -292,7 +292,7 @@ void main() {
           SdCmTileGrid(title: 'Permissions', tiles: _tiles()),
           SdCmRecordRow(recording: true, dir: r'C:\x', onToggle: () {}, onOpenFolder: () {}, labels: const SdCmRecordLabels()),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, kSdCmEdgePad - 3 - 8),
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(label: 'Disconnect', kind: SdCmBtnKind.red, onTap: () {})).paddingOnlyBottom(8),
           ),
         ]);
@@ -315,6 +315,18 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('16 pixels above the first card and 16 below the last button, in the request and in the connection', (tester) async {
+      Rect button(String label) => tester.getRect(find.ancestor(of: find.text(label), matching: find.byType(SdCmButton)).first);
+      await tester.pumpWidget(_app(requestWindow(), width: kSdCmRequestSize.width));
+      var window = tester.getRect(find.byKey(const ValueKey('window')));
+      expect(tester.getRect(find.descendant(of: find.byKey(const ValueKey('sd-cm-request-card')), matching: find.byType(DecoratedBox)).first).top - window.top, kSdCmEdgePad);
+      expect(window.bottom - button('Accept').bottom, kSdCmEdgePad);
+      await tester.pumpWidget(_app(sessionWindow(), width: kSdCmCompactSize.width));
+      window = tester.getRect(find.byKey(const ValueKey('window')));
+      expect(tester.getRect(find.descendant(of: find.byKey(const ValueKey('sd-cm-session-card')), matching: find.byType(DecoratedBox)).first).top - window.top, kSdCmEdgePad);
+      expect(window.bottom - button('Disconnect').bottom, kSdCmEdgePad);
+    });
+
     testWidgets('a connection with "Elevate" asks for a higher window, and in it Disconnect is in view without scrolling', (tester) async {
       Widget card({void Function(double, double)? onNeed}) => SdPinnedBottomScroll(
             onNeed: onNeed,
@@ -324,7 +336,7 @@ void main() {
               SdCmRecordRow(recording: false, onToggle: () {}, onOpenFolder: () {}, labels: const SdCmRecordLabels()),
             ]),
             bottom: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, kSdCmEdgePad - 3 - 8),
               child: Column(children: [
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(label: 'Elevate', kind: SdCmBtnKind.amber, onTap: () {})),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(key: const ValueKey('disconnect'), label: 'Disconnect', kind: SdCmBtnKind.red, onTap: () {})),
@@ -478,7 +490,7 @@ void main() {
             _request(),
             SdCmTileGrid(title: 'Allow', hint: 'Tap to toggle', tiles: _tiles()),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, kSdCmEdgePad - 3 - 8),
               child: Column(children: [
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(label: 'Accept and elevate', kind: SdCmBtnKind.dark, onTap: () {})),
                 Row(children: [

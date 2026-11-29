@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_hbb/screens/sd_icons.dart';
 import 'package:flutter_hbb/screens/sd_tone.dart';
 
@@ -103,6 +103,9 @@ class SdCmColors {
 /// The side margin of everything in the two dialogs.
 const double kSdCmSide = 18;
 
+/// The room above the first card (under the title bar, or the strip of tabs) and below the last button: the same on both sides, whatever is shown.
+const double kSdCmEdgePad = 16;
+
 /// The person's picture: an amber square with the first letter in white (their own picture, when they have one, is passed as [child]).
 class SdCmAvatar extends StatelessWidget {
   const SdCmAvatar({super.key, required this.name, this.size = 46, this.child});
@@ -203,7 +206,7 @@ class SdCmRequestCard extends StatelessWidget {
     final c = SdCmColors.of(context);
     return Container(
       key: const ValueKey('sd-cm-request-card'),
-      margin: const EdgeInsets.fromLTRB(kSdCmSide, 20, kSdCmSide, 0),
+      margin: const EdgeInsets.fromLTRB(kSdCmSide, kSdCmEdgePad, kSdCmSide, 0),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       decoration: _cardBox(c),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -241,7 +244,7 @@ class SdCmSessionCard extends StatelessWidget {
   });
   final String name, id, profile, stateLabel, pill;
 
-  /// how the connection reached this computer and how fast it is ("Relay · 106 ms"), under the pill; nothing when it is empty
+  /// how the connection reached this computer and how fast it is ("Relay Â· 106 ms"), under the pill; nothing when it is empty
   final String link;
   final Widget? avatar;
 
@@ -258,7 +261,7 @@ class SdCmSessionCard extends StatelessWidget {
     final state = connected ? c.greenTxt : c.redTxt;
     return Container(
       key: const ValueKey('sd-cm-session-card'),
-      margin: const EdgeInsets.fromLTRB(kSdCmSide, 20, kSdCmSide, 0),
+      margin: const EdgeInsets.fromLTRB(kSdCmSide, kSdCmEdgePad, kSdCmSide, 0),
       padding: const EdgeInsets.fromLTRB(14, 16, 12, 14),
       decoration: _cardBox(c),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -294,7 +297,7 @@ class SdCmSessionCard extends StatelessWidget {
   }
 }
 
-/// The words of the pill under "Encrypted" on the card of a connection: how it reached this computer and how fast it is ("Relay · 106 ms").
+/// The words of the pill under "Encrypted" on the card of a connection: how it reached this computer and how fast it is ("Relay Â· 106 ms").
 /// Empty when the core did not say (an older one, or nothing yet): the card then has no such line. [delay] 0: not measured yet, so no time.
 String sdHostLinkText({required bool? relay, required int delay, String relayWord = 'Relay', String directWord = 'Direct'}) {
   if (relay == null) return '';

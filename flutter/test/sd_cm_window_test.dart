@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import 'package:flutter_hbb/screens/sd_cm_cards.dart' show kSdCmEdgePad;
 import 'package:flutter_hbb/screens/sd_cm_window.dart';
 import 'package:flutter_hbb/screens/sd_host_in_use.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -106,6 +107,75 @@ void main() {
     test('less content brings it back to the size it is made at, not below', () {
       expect(fit(window: 540, room: 500, need: 450), 490);
       expect(fit(window: 540, room: 500, need: 200), 490);
+    });
+
+    group('no fixed height: the content decides', () {
+      // a window of 540 whose card is given 500 (the title bar and the strip of tabs take the other 40)
+      double? tight({double window = 540, double room = 500, required double need, double max = 900}) =>
+          sdCmFitHeight(windowHeight: window, room: room, need: need, minHeight: sdCmMinHeight(chatOpen: false), maxHeight: max);
+
+      test('fewer tiles or a closed banner shrink the window to exactly what is left', () {
+        expect(tight(need: 360), 400, reason: '540 - 500 + 360');
+        expect(tight(need: 300), 340);
+      });
+
+      test('more tiles or a new section grow it to exactly what is needed, from the same corner', () {
+        expect(tight(window: 400, room: 360, need: 420), 460);
+        expect(tight(window: 400, room: 360, need: 500), 540);
+      });
+
+      test('it never gets lower than the floor, with the chat open the floor is higher', () {
+        expect(tight(need: 60), kSdCmMinHeight);
+        expect(sdCmMinHeight(chatOpen: true), kSdCmChatMinHeight);
+        expect(kSdCmChatMinHeight, greaterThan(kSdCmMinHeight));
+        expect(sdCmFitHeight(windowHeight: 540, room: 500, need: 60, minHeight: sdCmMinHeight(chatOpen: true), maxHeight: 900), kSdCmChatMinHeight);
+      });
+
+      test('it stops at the edge of the usable screen, with the same gap above as below, and only then', () {
+        expect(sdCmMaxHeight(800), 800 - 2 * kSdCmDockMargin);
+        expect(tight(need: 2000, max: sdCmMaxHeight(800)), 776, reason: 'the card scrolls from here');
+        expect(tight(need: 700, max: sdCmMaxHeight(800)), 740, reason: 'what fits is not capped');
+      });
+
+      test('once it is the size its content needs, asking again changes nothing', () {
+        final first = tight(need: 360)!;
+        // the card is given as much more (or less) room as the window changed
+        expect(tight(window: first, room: 500 + (first - 540), need: 360), isNull);
+      });
+
+      test('the room above the first card and below the last button is the same', () {
+        expect(kSdCmEdgePad, 16);
+      });
+    });
+
+    group('every card says what it needs, the one on view decides', () {
+      test('a card that has not spoken is not known', () {
+        final n = SdCmNeeds();
+        expect(n.of('1'), isNull);
+        expect(n.of(null), isNull);
+      });
+
+      test('the need of each card is kept, with the room the cards have now', () {
+        final n = SdCmNeeds();
+        n.report('1', 480, 460);
+        n.report('2', 300, 460);
+        expect(n.of('1'), (need: 480.0, room: 460.0));
+        expect(n.of('2'), (need: 300.0, room: 460.0));
+      });
+
+      test('the room follows the window: a later report has the room of now', () {
+        final n = SdCmNeeds();
+        n.report('1', 480, 460);
+        n.report('2', 300, 400);
+        expect(n.of('1')!.room, 400);
+      });
+
+      test('a forgotten card is not known any more', () {
+        final n = SdCmNeeds();
+        n.report('1', 480, 460);
+        n.forget('1');
+        expect(n.of('1'), isNull);
+      });
     });
 
     test('never higher than the screen has room for: the card scrolls instead', () {

@@ -695,7 +695,11 @@ class ServerModel with ChangeNotifier {
     if (!SdLook.enabled || desktopType != DesktopType.cm || _clients.isEmpty) return;
     final compact = sdCmShouldBeCompact(_clients.map((c) => c.authorized));
     final multi = _clients.length > 1;
-    if (compact == sdCmCompact && multi == sdCmMulti) return;
+    if (compact == sdCmCompact && multi == sdCmMulti) {
+      // the same window, but the card on view may be another one now (a connection ended, a request came): the window follows it
+      WidgetsBinding.instance.addPostFrameCallback((_) => desktop.sdCmFitSelected());
+      return;
+    }
     sdSwitchCmMode(compact, multi: multi, chatOpen: parent.target?.chatModel.isShowCMSidePage ?? false);
   }
 

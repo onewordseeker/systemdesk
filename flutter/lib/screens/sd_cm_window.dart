@@ -106,12 +106,63 @@ class _SdPinnedBottomScrollState extends State<SdPinnedBottomScroll> {
   }
 }
 
-/// What the screen takes from a window's height: the taskbar and the gap to the corner the docked window sits in.
+/// What the screen takes from a window's height when the usable part of the screen (above the taskbar) cannot be asked: the taskbar and the gaps.
 const double kSdCmScreenReserve = 96;
 
+/// The window is made as high as its content, never lower than this (a card that has not been laid out yet must not shrink it to nothing) ...
+const double kSdCmMinHeight = 240;
+
+/// ... and with the chat open beside the card, never lower than this: the chat page needs room for its messages.
+const double kSdCmChatMinHeight = 460;
+
+double sdCmMinHeight({required bool chatOpen}) => chatOpen ? kSdCmChatMinHeight : kSdCmMinHeight;
+
+/// The highest the window may be on a screen whose usable part (the work area, above the taskbar) is [workAreaHeight] high: it keeps the same gap to
+/// the top and to the bottom as the docked window keeps to the corner.
+double sdCmMaxHeight(double workAreaHeight) => workAreaHeight - 2 * kSdCmDockMargin;
+
+/// The height of the usable part of the screen the window is on (above the taskbar, below the menu bar). It is read from the window manager's own
+/// placement (the place of a zero-size window at the top right and at the bottom right differ by exactly that height), so it is the screen the window
+/// is placed on and takes the scale of the screen into account. Without an answer: the screen less [kSdCmScreenReserve].
+Future<double> sdCmWorkAreaHeight() async {
+  try {
+    final bottom = await calcWindowPosition(Size.zero, Alignment.bottomRight);
+    final top = await calcWindowPosition(Size.zero, Alignment.topRight);
+    final h = bottom.dy - top.dy;
+    if (h > 0) return h;
+  } catch (e) {
+    debugPrint('Could not read the usable height of the screen: $e');
+  }
+  final view = ui.PlatformDispatcher.instance.views.first;
+  return view.display.size.height / view.display.devicePixelRatio - (kSdCmScreenReserve - 2 * kSdCmDockMargin);
+}
+
+/// What each card of the host window said it needs (its content, in pixels), by connection: the window follows the card that is on view, and when
+/// another one is brought up its need is known without waiting for it to be laid out again.
+class SdCmNeeds {
+  final Map<String, double> _need = {};
+  double _room = 0;
+
+  /// The card of [key] needs [need] and was given [room] (the height of the area it is drawn in, which follows the window).
+  void report(String key, double need, double room) {
+    _need[key] = need;
+    _room = room;
+  }
+
+  /// What the card of [key] needs and the room the cards have now; null when it never said or none is on view.
+  ({double need, double room})? of(String? key) {
+    final need = key == null ? null : _need[key];
+    return need == null ? null : (need: need, room: _room);
+  }
+
+  void forget(String key) => _need.remove(key);
+}
+
+final SdCmNeeds sdCmNeeds = SdCmNeeds();
+
 /// How high the window has to be for what it shows, or null when it is high enough (and not too high) already: the height it has now, less the room the
-/// card was given, plus the room the card needs. Never lower than [minHeight] (the size it is made at), never higher than [maxHeight] (the screen; the card
-/// scrolls beyond that).
+/// card was given, plus the room the card needs. Never lower than [minHeight], never higher than [maxHeight] (the usable screen; the card scrolls beyond
+/// that, and only then).
 double? sdCmFitHeight({
   required double windowHeight,
   required double room,
@@ -139,9 +190,7 @@ Future<void> sdFitCmWindow({required double need, required double room, required
       _fitPending = null;
       if (await windowManager.isMinimized()) continue;
       final size = await windowManager.getSize();
-      final view = ui.PlatformDispatcher.instance.views.first;
-      final screen = view.display.size.height / view.display.devicePixelRatio;
-      final h = sdCmFitHeight(windowHeight: size.height, room: p.room, need: p.need, minHeight: p.minHeight, maxHeight: screen - kSdCmScreenReserve);
+      final h = sdCmFitHeight(windowHeight: size.height, room: p.room, need: p.need, minHeight: p.minHeight, maxHeight: sdCmMaxHeight(await sdCmWorkAreaHeight()));
       if (h != null) await sdPlaceCmWindow(Size(size.width, h));
     }
   } catch (e) {

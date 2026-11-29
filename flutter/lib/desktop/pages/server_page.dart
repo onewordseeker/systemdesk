@@ -1,4 +1,4 @@
-// original cm window in Sciter version.
+﻿// original cm window in Sciter version.
 
 import 'dart:async';
 import 'dart:math';
@@ -377,6 +377,25 @@ class ConnectionManagerState extends State<ConnectionManager>
   }
 }
 
+/// The key of the connection whose card is on view, null when there is none.
+String? _sdCmSelectedKey() {
+  final tabs = gFFI.serverModel.tabController.state.value;
+  return tabs.selected >= 0 && tabs.selected < tabs.tabs.length ? tabs.tabs[tabs.selected].key : null;
+}
+
+/// The window is made as high as the card on view needs (never lower than a floor, never higher than the usable screen).
+void sdCmFitSelected() {
+  final n = sdCmNeeds.of(_sdCmSelectedKey());
+  if (n == null) return;
+  sdFitCmWindow(need: n.need, room: n.room, minHeight: sdCmMinHeight(chatOpen: gFFI.chatModel.isShowCMSidePage));
+}
+
+/// The card of connection [key] says how high its content is: it is kept, and when that card is the one on view the window follows.
+void sdCmOnNeed(String key, double need, double room) {
+  sdCmNeeds.report(key, need, room);
+  if (key == _sdCmSelectedKey()) sdCmFitSelected();
+}
+
 /// The strip of tabs of the host window (new look) when it holds more than one computer: who is connected and who is asking, and a tap shows that one.
 class _SdCmTabsBar extends StatelessWidget {
   const _SdCmTabsBar();
@@ -401,7 +420,11 @@ class _SdCmTabsBar extends StatelessWidget {
         items: items,
         selected: tabs.selected < tabs.tabs.length ? tabs.tabs[tabs.selected].key : null,
         requestLabel: translate('Request'),
-        onSelect: (key) => model.tabController.jumpToByKey(key),
+        onSelect: (key) {
+          model.tabController.jumpToByKey(key);
+          // the card that is brought up may be higher or lower than the one that was on view
+          sdCmFitSelected();
+        },
       );
     });
   }
@@ -449,11 +472,9 @@ Widget _buildSdConnectionCard(Client client) {
           client.disconnected);
       final card = SdPinnedBottomScroll(
         key: ValueKey(client.id),
-        // the window is as high as what it shows (Elevate, a voice call, more permissions); with several connections open the tabs share one window and it
-        // keeps its size
-        onNeed: value.clients.length > 1
-            ? null
-            : (need, room) => sdFitCmWindow(need: need, room: room, minHeight: sdCmSize(chatOpen: gFFI.chatModel.isShowCMSidePage).height),
+        // the window is as high as what the card on view shows, and no higher: more tiles, the recording row, Elevate, a voice call and the strip of tabs
+        // make it higher, fewer make it lower again. With several connections open every card says what it needs, and the one on view sets the height.
+        onNeed: (need, room) => sdCmOnNeed(client.id.toString(), need, room),
         top: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -462,7 +483,8 @@ Widget _buildSdConnectionCard(Client client) {
             if (compact && client.authorized && !client.disconnected && client.type_() == ClientType.remote) SdHostRecordBar(client: client),
           ],
         ),
-        bottom: Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 8), child: _CmControlPanel(client: client)),
+        // under the last button: its own margin (3) and the panel's (buttonBottomMargin) and this make exactly kSdCmEdgePad
+        bottom: Padding(padding: EdgeInsets.fromLTRB(12, 8, 12, kSdCmEdgePad - kSdCmButtonMargin - buttonBottomMargin), child: _CmControlPanel(client: client)),
       );
       // While the owner of this computer records, the title bar says so (SdHostRecTag): a tag with the time, and a red mark on the taskbar button. Only this
       // side sees it: the person who controls is not told.
@@ -1146,6 +1168,9 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
 
 const double buttonBottomMargin = 8;
 
+/// The margin above and below every button of the host dialogs (see `buildButton`).
+const double kSdCmButtonMargin = 3;
+
 class _CmControlPanel extends StatelessWidget {
   final Client client;
 
@@ -1460,7 +1485,7 @@ class _CmControlPanel extends StatelessWidget {
           if (onClick != null) checkClickTime(client.id, onClick);
         },
       );
-      return (tooltip != null ? Tooltip(message: translate(tooltip), child: btn) : btn).marginSymmetric(horizontal: 6, vertical: 3);
+      return (tooltip != null ? Tooltip(message: translate(tooltip), child: btn) : btn).marginSymmetric(horizontal: 6, vertical: kSdCmButtonMargin);
     }
     Widget textWidget;
     if (icon != null) {
