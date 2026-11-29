@@ -598,8 +598,7 @@ class ServerModel with ChangeNotifier {
             notifyListeners();
             return;
           }
-          _clients[index].authorized = true;
-          _clients[index].privacyMode = client.privacyMode;
+          _clients[index].sdTakeAcceptedFrom(client);
         }
       } else {
         final index = _clients.indexWhere((c) => c.id == client.id);
@@ -969,6 +968,22 @@ class Client {
   /// measured yet). Told by the computer's core (`sd_link.rs`), shown in the pill of the connection card.
   bool? sdRelay;
   int sdDelay = 0;
+
+  /// SystemDesk: this connection first came as a request (shown with the home-screen profile and its permissions) and is now let in by a password: the
+  /// message that says so ([accepted]) carries the profile of that password and the permissions it gives, so the window takes them from it. Without
+  /// this the window kept "Profile: Default" and the tiles of Default for a session that had Full Access.
+  void sdTakeAcceptedFrom(Client accepted) {
+    authorized = true;
+    privacyMode = accepted.privacyMode;
+    sdProfile = accepted.sdProfile;
+    keyboard = accepted.keyboard;
+    clipboard = accepted.clipboard;
+    audio = accepted.audio;
+    file = accepted.file;
+    restart = accepted.restart;
+    recording = accepted.recording;
+    blockInput = accepted.blockInput;
+  }
 
   /// Takes what the core told; true when it differs from what was known.
   bool sdSetLink({required bool relay, required int delay}) {

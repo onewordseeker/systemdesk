@@ -1950,6 +1950,7 @@ impl Connection {
         }
         self.authorized = true;
         self.sd_apply_profile();
+        self.sd_send_permissions().await;
         self.unauthorized_id = None;
         // One-time means gone once it has let a peer in, not once that peer
         // leaves. This session's later logins come in on the password the
@@ -2712,25 +2713,74 @@ impl Connection {
 
     // SystemDesk: a peer that came in with a profile's password gets that profile's permissions (and not the computer's general ones)
     fn sd_apply_profile(&mut self) {
-        let Some(p) = self.sd_profile.as_ref() else {
-            log::info!(
-                "#{} no profile password ({:?}): the computer's own permissions (profile \"{}\")",
-                self.inner.id(),
-                self.conn_audit_primary_auth,
-                crate::sd_profiles::active_name_host()
-            );
-            return;
+        if let Some(p) = self.sd_profile.as_ref() {
+            let perms = p.perms.clone();
+            self.keyboard = perms.keyboard;
+            self.clipboard = perms.clipboard;
+            self.file = perms.file;
+            self.audio = perms.audio;
+            self.restart = perms.restart;
+            self.recording = perms.recording;
+            self.block_input = perms.block_input;
+            self.privacy_mode = perms.privacy_mode;
+        }
+        self.sd_log_session_permissions();
+    }
+
+    // SystemDesk: one line for every session that is let in: how it got in, which profile its password belongs to (none: the computer's own permissions,
+    // the profile chosen on the home screen) and what it may do, so a test can be read from the log
+    fn sd_log_session_permissions(&self) {
+        let (method, matched) = match self.sd_profile.as_ref() {
+            Some(p) => ("profile_password", p.name.clone()),
+            None => (
+                match self.conn_audit_primary_auth {
+                    ConnAuditPrimaryAuth::Click => "click",
+                    ConnAuditPrimaryAuth::TemporaryPassword => "one_time_password",
+                    ConnAuditPrimaryAuth::PermanentPassword => "computer_password",
+                    ConnAuditPrimaryAuth::SwitchSides => "switch_sides",
+                    ConnAuditPrimaryAuth::None => "unknown",
+                },
+                "none".to_owned(),
+            ),
         };
-        let perms = p.perms.clone();
-        log::info!("#{} permission profile \"{}\"", self.inner.id(), p.name);
-        self.keyboard = perms.keyboard;
-        self.clipboard = perms.clipboard;
-        self.file = perms.file;
-        self.audio = perms.audio;
-        self.restart = perms.restart;
-        self.recording = perms.recording;
-        self.block_input = perms.block_input;
-        self.privacy_mode = perms.privacy_mode;
+        let yn = |on: bool| if on { "Y" } else { "n" };
+        log::info!(
+            "#{} session permissions: auth_method={} matched_profile=\"{}\" home_screen_profile=\"{}\" used={} input={} clipboard={} files={} audio={} restart={} record={} lock={} privacy={}",
+            self.inner.id(),
+            method,
+            matched,
+            crate::sd_profiles::active_name_host(),
+            if self.sd_profile.is_some() { "matched_profile" } else { "home_screen_profile" },
+            yn(self.keyboard),
+            yn(self.clipboard),
+            yn(self.file),
+            yn(self.audio),
+            yn(self.restart),
+            yn(self.recording),
+            yn(self.block_input),
+            yn(self.privacy_mode),
+        );
+    }
+
+    // SystemDesk: the controller was told what the computer's own permissions are the moment it connected, before anyone logged in (only those that are off),
+    // and it hides what it was told is off. A peer that came in with a profile's password has that profile's permissions instead, so it is told all of
+    // them again, the ones that are on too.
+    async fn sd_send_permissions(&mut self) {
+        if self.sd_profile.is_none() || !self.is_remote() {
+            return;
+        }
+        for (permission, enabled) in [
+            (Permission::Keyboard, self.keyboard),
+            (Permission::Clipboard, self.clipboard),
+            (Permission::Audio, self.audio),
+            (Permission::File, self.file),
+            (Permission::Restart, self.restart),
+            (Permission::Recording, self.recording),
+            (Permission::BlockInput, self.block_input),
+            (Permission::PrivacyMode, self.privacy_mode),
+        ] {
+            self.send_permission(permission, enabled).await;
+        }
     }
 
     fn is_recent_session(&mut self, tfa: bool) -> bool {
