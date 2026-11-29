@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/models/server_model.dart' show Client;
-import 'package:flutter_hbb/screens/sd_kit.dart';
 import 'package:flutter_hbb/screens/sd_look.dart';
 import 'package:flutter_hbb/screens/sd_profiles.dart';
 import 'package:flutter_hbb/screens/sd_remote_approval.dart';
@@ -181,8 +180,12 @@ void main() {
     testWidgets('who asks, for what, and the permissions the computer would give; Accept sends them as they are', (tester) async {
       Map<String, bool>? got;
       await show(tester, req, onAccept: (p) => got = p, onDismiss: () => fail('not dismissed'));
-      expect(find.text('Someone wants to connect'), findsOneWidget);
-      expect(find.textContaining('Ali · 123456 · Remote control'), findsOneWidget);
+      expect(find.text('Incoming Connection Request'), findsOneWidget, reason: 'the title line of the host window');
+      expect(find.text('Ali'), findsOneWidget);
+      expect(find.text('123456'), findsOneWidget);
+      expect(find.text('wants to control this computer'), findsOneWidget);
+      expect(find.text('REMOTE CONTROL'), findsOneWidget);
+      expect(find.text('Allow'), findsOneWidget);
       await tester.tap(find.text('Accept'));
       expect(got!['keyboard'], true);
       expect(got!['file'], false);
@@ -192,7 +195,7 @@ void main() {
       Map<String, bool>? got;
       var dismissed = 0;
       await show(tester, req, onAccept: (p) => got = p, onDismiss: () => dismissed++);
-      await tester.tap(find.descendant(of: find.byKey(const ValueKey('sd-approval-file')), matching: find.byType(SdOnOff)));
+      await tester.tap(find.text('Files'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Accept'));
       expect(got!['file'], true);

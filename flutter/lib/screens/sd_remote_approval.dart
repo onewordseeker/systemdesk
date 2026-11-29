@@ -4,13 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart' show Client;
+import 'package:flutter_hbb/screens/sd_cm_cards.dart';
+import 'package:flutter_hbb/screens/sd_host_title.dart' show sdHostTitle;
 import 'package:flutter_hbb/screens/sd_icons.dart';
-import 'package:flutter_hbb/screens/sd_kit.dart';
 import 'package:flutter_hbb/screens/sd_modal.dart';
 import 'package:flutter_hbb/screens/sd_profiles.dart';
-import 'package:flutter_hbb/screens/sd_settings.dart';
-import 'package:flutter_hbb/screens/sd_signin_modal.dart';
-import 'package:flutter_hbb/screens/sd_tone.dart';
+import 'package:flutter_hbb/screens/sd_tone.dart' show SdSkin, sdTs;
 
 /// Remote approval: a person who is connected with a profile in Full access mode can accept (or refuse) another person's request to connect to the same
 /// computer, and choose what that person is allowed. The two sides talk through the chat that every session already has, so no new protocol is needed:
@@ -194,42 +193,63 @@ class _SdApprovalViewState extends State<SdApprovalView> {
 
   @override
   Widget build(BuildContext context) {
-    final t = SdSkin.of(context);
     final r = widget.request;
-    final labels = {for (final p in sdProfilePerms) p.$1: p.$2};
+    final skin = SdSkin.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(children: [
-          SdMarkTile(child: SdIcon(SdIcons.shield, size: 26, color: const Color(0xFFF3E2B8), stroke: 1.9)),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Someone wants to connect', style: sdTs(21, FontWeight.w600, t.ink, ls: -0.21)),
-              Padding(padding: const EdgeInsets.only(top: 2), child: Text('${r.name} · ${r.peerId} · ${r.kind}', maxLines: 2, overflow: TextOverflow.ellipsis, style: sdTs(14, FontWeight.w400, t.mut))),
-            ]),
-          ),
-        ]),
-        const SizedBox(height: 14),
-        Text('What they are allowed to do', style: sdTs(13.5, FontWeight.w400, t.mut)),
-        const SizedBox(height: 4),
-        Flexible(
-          child: SingleChildScrollView(
-            child: Column(children: [
-              for (final p in kSdApprovalPerms)
-                SdToggleRow(key: ValueKey('sd-approval-$p'), label: labels[p] ?? p, value: _perms[p] == true, onChanged: (v) => setState(() => _perms[p] = v)),
-            ]),
-          ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(kSdCmSide, 0, kSdCmSide, 12),
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: skin.line))),
+          child: Row(children: [
+            SdIcon(SdIcons.tiles, size: 15, color: skin.ink, stroke: 2),
+            const SizedBox(width: 8),
+            Expanded(child: Text(sdHostTitle(connected: false), key: const ValueKey('sd-approval-title'), maxLines: 1, overflow: TextOverflow.ellipsis, style: sdTs(13.5, FontWeight.w600, skin.ink))),
+          ]),
         ),
-        const SizedBox(height: 14),
-        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-          SdButton(label: 'Dismiss', onTap: widget.onDismiss),
-          const SizedBox(width: 10),
-          SdButton(label: 'Accept', kind: SdBtnKind.gold, onTap: () => widget.onAccept(Map.of(_perms))),
+        SdCmRequestCard(name: r.name, id: r.peerId, what: _sdApprovalWhat(r.kind), kind: r.kind, encrypted: 'End-to-End Encrypted'),
+        SdCmTileGrid(title: 'Allow', hint: 'Tap to toggle', tiles: [
+          for (final t in _kSdApprovalTiles)
+            SdCmTile(icon: t.$2, label: t.$3, on: _perms[t.$1] == true, tip: t.$4, onTap: () => setState(() => _perms[t.$1] = _perms[t.$1] != true)),
         ]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(kSdCmSide - 6, 20, kSdCmSide - 6, 0),
+          child: Row(children: [
+            Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(label: 'Accept', kind: SdCmBtnKind.amber, onTap: () => widget.onAccept(Map.of(_perms))))),
+            Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: SdCmButton(label: 'Dismiss', kind: SdCmBtnKind.outline, onTap: widget.onDismiss))),
+          ]),
+        ),
       ],
     );
+  }
+}
+
+/// The permission tiles, as the host window names and draws them (`server_page.dart` `_sdCmTiles`): (key, icon, label, tip).
+const List<(String, String, String, String)> _kSdApprovalTiles = [
+  ('keyboard', SdIcons.mouse, 'Input', 'Enable keyboard/mouse'),
+  ('clipboard', SdIcons.clipboard, 'Clipboard', 'Enable clipboard'),
+  ('file', SdIcons.folder, 'Files', 'Enable file copy and paste'),
+  ('audio', SdIcons.speaker, 'Audio', 'Enable audio'),
+  ('restart', SdIcons.refresh, 'Restart', 'Enable remote restart'),
+  ('recording', SdIcons.record, 'Record', 'Enable recording session'),
+  ('block_input', SdIcons.lock, 'Lock', 'Enable blocking user input'),
+  ('privacy_mode', SdIcons.eye, 'Privacy', 'Enable privacy mode'),
+];
+
+/// What the request says it wants, in the words of the host window's request.
+String _sdApprovalWhat(String kind) {
+  switch (kind) {
+    case 'File transfer':
+      return 'wants to transfer files with this computer';
+    case 'View camera':
+      return 'wants to view the camera of this computer';
+    case 'Terminal':
+      return 'wants to open a terminal on this computer';
+    case 'TCP tunneling':
+      return 'wants to tunnel a port';
+    default:
+      return 'wants to control this computer';
   }
 }
 
@@ -244,7 +264,7 @@ void sdShowApproval(FFI ffi, SdApprovalRequest request) {
 
   ffi.dialogManager.show((setState, close, context) {
     return SdModal(
-      maxWidth: 480,
+      maxWidth: 460,
       onCancel: () => answer(SdApprovalDecision(id: request.id, accept: false), close),
       content: SdApprovalView(
         request: request,

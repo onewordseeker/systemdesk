@@ -178,6 +178,14 @@ String loginFailureMessage(int status, Map<String, dynamic> data) {
       : 'Login failed';
 }
 
+/// The code of a refused session start: the server's own, else the one its status stands for ("Device not registered" is a 404 without a code).
+String sessionRefusalCode(int status, Map<String, dynamic> data) =>
+    data['code'] as String? ?? (status == 404 ? 'DEVICE_NOT_FOUND' : 'DENIED');
+
+/// A refusal that says this app's stored device id is no good (the device was removed, or the id belongs to another server): register again and ask once more.
+bool sessionNeedsNewDeviceId(String code) =>
+    code == 'DEVICE_INACTIVE' || code == 'DEVICE_NOT_FOUND';
+
 class SessionCheckResult {
   final bool allowed;
   final String code;
@@ -376,7 +384,7 @@ class LicenseService {
       if (_deviceId == null) return const SessionCheckResult(allowed: true);
     }
     final result = await _doSessionStart(_deviceId!, peerId, deferred);
-    if (result.code == 'DEVICE_INACTIVE') {
+    if (sessionNeedsNewDeviceId(result.code)) {
       // Stale device_id — clear it, re-register, and retry once.
       _deviceId = null;
       bind.mainSetLocalOption(key: _kDeviceIdKey, value: '');
@@ -438,7 +446,7 @@ class LicenseService {
       }
       return SessionCheckResult(
         allowed: false,
-        code: data['code'] as String? ?? 'DENIED',
+        code: sessionRefusalCode(response.statusCode, data),
         notice: LimitNotice.fromJson(data['notice']),
       );
     } catch (e) {

@@ -1177,6 +1177,22 @@ class FfiModel with ChangeNotifier {
             onPowerOn: () => showWakeOnLanDialog(dialogManager, wake),
             onRetry: () => reconnect(dialogManager, sessionId, false),
             onCancel: () => onSubmit != null ? onSubmit() : closeConnection());
+      } else if (hasRetry &&
+          type == 'error' &&
+          title == 'Connection Error' &&
+          isPeerClosedWithoutGoodbye(text)) {
+        // the other computer went away without a goodbye (shutting down or restarting): it is said in plain words, the automatic reconnect below is unchanged
+        dialogManager.dismissAll();
+        showConnectionLostDialog(dialogManager,
+            details: peerClosedDetails(text),
+            seconds: _reconnects,
+            tag: '$sessionId-$type-$title-$text-$link',
+            onReconnect: () {
+              _timer?.cancel();
+              _timer = null;
+              reconnect(dialogManager, sessionId, false);
+            },
+            onClose: () => onSubmit != null ? onSubmit() : closeConnection());
       } else {
         msgBox(sessionId, type, title, text, link, dialogManager,
             hasCancel: hasCancel,

@@ -1389,17 +1389,150 @@ const int kAcceptTimeoutSecs = 100;
 const String kAcceptTimeoutText =
     'The other side did not accept the connection within $kAcceptTimeoutSecs seconds';
 
-const String kNetworkTimeoutTitle = 'SystemDesk Network Timeout';
-const String kNetworkTimeoutText = 'The SystemDesk Network Connection has Timeout';
+const String kNetworkTimeoutTitle = 'Network Timeout';
+const String kNetworkTimeoutText =
+    "The connection request wasn't accepted. Ask the person at the computer to Accept, then try again.";
 
 /// Shown when the other side did not accept in time, whether the host's clock or this side's ran out: Retry connects again, OK closes.
 void showNetworkTimeoutDialog(SessionID sessionId,
     OverlayDialogManager dialogManager, VoidCallback onRetry) {
-  msgBox(sessionId, 'error', kNetworkTimeoutTitle, kNetworkTimeoutText, '',
-      dialogManager,
-      extraButtons: [
-        dialogButton('Retry', isOutline: true, onPressed: onRetry),
-      ]);
+  dialogManager.dismissAll();
+  closeAndLeave() {
+    dialogManager.dismissAll();
+    closeConnection();
+  }
+
+  dialogManager.show(
+    (setState, close, context) => CustomAlertDialog(
+      title: null,
+      content: SelectionArea(
+          child: msgboxContent(
+              'error', kNetworkTimeoutTitle, kNetworkTimeoutText)),
+      actions: [
+        dialogButton('Retry', onPressed: onRetry),
+        dialogButton('OK', isOutline: true, onPressed: closeAndLeave),
+      ],
+      onSubmit: onRetry,
+      onCancel: closeAndLeave,
+    ),
+    tag: '$sessionId-error-$kNetworkTimeoutTitle-$kNetworkTimeoutText',
+  );
+}
+
+/// A connection the other side dropped without a goodbye (its computer shutting down or restarting) ends with the words of the encryption library.
+bool isPeerClosedWithoutGoodbye(String text) => text.contains('close_notify');
+
+/// "peer closed connection without sending TLS close_notify: https://docs.rs/..." without the address.
+String peerClosedDetails(String text) {
+  final at = text.indexOf(': http');
+  return (at > 0 ? text.substring(0, at) : text).trim();
+}
+
+const String kConnectionLostTitle = 'Connection lost';
+const String kConnectionLostText =
+    'The remote computer closed the connection. If it is restarting, SystemDesk reconnects as soon as it is back.';
+
+/// "Reconnecting in 3 s", counting down to the moment the app connects again by itself.
+class SdReconnectCountdown extends StatefulWidget {
+  const SdReconnectCountdown({super.key, required this.seconds, this.style, this.tr = translate});
+  final int seconds;
+  final TextStyle? style;
+  final String Function(String) tr;
+
+  @override
+  State<SdReconnectCountdown> createState() => _SdReconnectCountdownState();
+}
+
+class _SdReconnectCountdownState extends State<SdReconnectCountdown> {
+  late int _left = widget.seconds;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (_left <= 0) {
+        t.cancel();
+        return;
+      }
+      setState(() => _left--);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(
+      _left > 0
+          ? '${widget.tr('Reconnecting in')} $_left s'
+          : '${widget.tr('Reconnecting')}...',
+      key: const ValueKey('sd-reconnect-countdown'),
+      style: widget.style);
+}
+
+/// Shown when the other computer went away without a goodbye: says what that usually means, counts down to the automatic reconnect and keeps the
+/// original words as a small line for support. [onReconnect] connects now, [onClose] ends the connection.
+void showConnectionLostDialog(OverlayDialogManager dialogManager,
+    {required String details,
+    required int seconds,
+    required String tag,
+    required VoidCallback onReconnect,
+    required VoidCallback onClose}) {
+  dialogManager.show(
+    (setState, close, context) {
+      final dark = ThemeData.estimateBrightnessForColor(
+              Theme.of(context).dialogBackgroundColor) ==
+          Brightness.dark;
+      final fg = dark ? const Color(0xFFECEAE4) : const Color(0xFF1A1712);
+      final soft = dark ? const Color(0xFFB4B0A6) : const Color(0xFF6B665B);
+      return CustomAlertDialog(
+        title: null,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.hourglass_top, size: 50, color: Color(0xFFD98E34))
+                  .marginOnly(right: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(translate(kConnectionLostTitle),
+                            style: TextStyle(fontSize: 21, color: fg))
+                        .marginOnly(bottom: 10),
+                    createDialogContent(translate(kConnectionLostText),
+                        color: fg),
+                  ],
+                ),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            SdReconnectCountdown(
+                seconds: seconds,
+                style: TextStyle(fontSize: 14, color: fg, fontWeight: FontWeight.w500)),
+            if (details.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SelectionArea(
+                  child: Text('${translate('Details')}: $details',
+                      style: TextStyle(fontSize: 12, color: soft))),
+            ],
+          ],
+        ),
+        actions: [
+          dialogButton('Close', isOutline: true, onPressed: onClose),
+          dialogButton('Reconnect now', onPressed: onReconnect),
+        ],
+        onSubmit: onReconnect,
+        onCancel: onClose,
+      );
+    },
+    tag: tag,
+  );
 }
 
 void showWaitAcceptDialog(SessionID sessionId, String type, String title,
