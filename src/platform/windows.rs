@@ -1903,6 +1903,54 @@ pub fn uninstall_me(kill_self: bool) -> ResultType<()> {
     run_cmds(get_uninstall(kill_self, true)?, true, "uninstall")
 }
 
+/// The removal behind the uninstall window of SystemDesk: the steps of `uninstall_me`, but the window (this process) is left running, no console window opens,
+/// the configuration is deleted when asked (its registration record stays) and the program folder is removed as soon as the window has closed.
+pub fn uninstall_me_window(delete_config: bool) -> ResultType<()> {
+    run_cmds(get_uninstall_window(delete_config)?, false, "uninstall")
+}
+
+fn get_uninstall_window(delete_config: bool) -> ResultType<String> {
+    let (subkey, path, start_menu, _) = get_install_info();
+    let installer_state = get_windows_installer_state(&subkey)?;
+    if let Some(product_code) = get_msi_product_code(&subkey, installer_state)? {
+        return Ok(build_msi_uninstall_command(&product_code));
+    }
+    if installer_state == Some(true) {
+        bail!("MSI product code was not found in {subkey}");
+    }
+    let exe = std::env::current_exe()?;
+    let exe = installer_shell::path_for_cmd_environment(&exe)?;
+    let wipe = if delete_config {
+        let appdata = std::env::var_os("APPDATA").ok_or_else(|| anyhow!("APPDATA is not set"))?;
+        let dir = PathBuf::from(appdata).join(crate::get_app_name());
+        format!("\"{exe}\" --sd-wipe-config \"{}\"", installer_shell::path_for_cmd_environment(&dir)?)
+    } else {
+        String::new()
+    };
+    let powershell = installer_shell::get_system_executable("WindowsPowerShell\\v1.0\\powershell.exe")?;
+    let powershell = installer_shell::path_for_cmd_environment(&powershell)?;
+    let folder = installer_shell::path_for_cmd_environment(Path::new(&path))?.replace('\'', "''");
+    Ok(format!(
+        "
+    {before_uninstall}
+    \"{exe}\" --uninstall-remote-printer
+    \"{exe}\" --uninstall-cert
+    {wipe}
+    reg delete {subkey} /f
+    {uninstall_amyuni_idd}
+    if exist \"{path}\" rd /s /q \"{path}\"
+    if exist \"{start_menu}\" rd /s /q \"{start_menu}\"
+    if exist \"%PUBLIC%\\Desktop\\{app_name}.lnk\" del /f /q \"%PUBLIC%\\Desktop\\{app_name}.lnk\"
+    if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
+    start \"\" /b \"{powershell}\" -NoProfile -NonInteractive -WindowStyle Hidden -Command \"Wait-Process -Id {pid} -ErrorAction SilentlyContinue; for ($i = 0; $i -lt 8 -and (Test-Path -LiteralPath '{folder}'); $i++) {{ Start-Sleep -Seconds 1; Remove-Item -LiteralPath '{folder}' -Recurse -Force -ErrorAction SilentlyContinue }}\"
+    ",
+        before_uninstall = get_before_uninstall(false),
+        uninstall_amyuni_idd = get_uninstall_amyuni_idd(),
+        app_name = crate::get_app_name(),
+        pid = std::process::id(),
+    ))
+}
+
 fn write_vbs(cmds: String, tip: &str) -> ResultType<PathBuf> {
     const UTF16LE_BOM: &[u8] = &[0xFF, 0xFE];
     let mut tmp = std::env::temp_dir();
@@ -4837,6 +4885,24 @@ pub(super) fn get_pids_with_first_arg_by_wmic<S1: AsRef<str>, S2: AsRef<str>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The script behind the uninstall window: it leaves the window process alone, hides every window, deletes the configuration only when asked, and
+    // removes the program folder after the window process has ended. (Only the text is checked here, nothing is run.)
+    #[test]
+    fn the_uninstall_window_script_has_the_right_steps() {
+        let keep = get_uninstall_window(false).expect("script without deleting the configuration");
+        let delete = get_uninstall_window(true).expect("script with deleting the configuration");
+        let pid = std::process::id();
+        for script in [&keep, &delete] {
+            assert!(script.contains(&format!("/FI \"PID ne {pid}\"")), "the window itself must not be killed");
+            assert!(script.contains(&format!("Wait-Process -Id {pid}")), "the folder is removed after the window has ended");
+            assert!(script.contains("-WindowStyle Hidden"), "no console window");
+            assert!(script.contains("reg delete") && script.contains("sc delete"), "the registration of the program and of the service go");
+            assert!(!script.contains("{{") && !script.contains("}}"), "no format placeholder is left over");
+        }
+        assert!(!keep.contains("--sd-wipe-config"), "the configuration stays unless it is asked to go");
+        assert!(delete.contains("--sd-wipe-config"));
+    }
 
     #[test]
     fn a_copy_under_windowsapps_is_the_store_copy() {

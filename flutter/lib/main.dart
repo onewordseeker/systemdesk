@@ -20,6 +20,7 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/screens/sd_cm_window.dart';
 import 'package:flutter_hbb/screens/sd_look.dart';
 import 'package:flutter_hbb/screens/sd_thumbs.dart';
+import 'package:flutter_hbb/screens/sd_uninstall_page.dart';
 import 'package:flutter_hbb/screens/sd_window_size.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -112,6 +113,8 @@ Future<void> main(List<String> args) async {
     runConnectionManagerScreen();
   } else if (args.contains('--install')) {
     runInstallPage();
+  } else if (isWindows && args.contains('--uninstall')) {
+    runUninstallPage();
   } else {
     desktopType = DesktopType.main;
     await windowManager.ensureInitialized();
@@ -143,6 +146,7 @@ void runMainApp(bool startService) async {
   await initEnv(kAppTypeMain);
   checkUpdate();
   unawaited(AppPoll.instance.start());
+  LicenseService.instance.startRegistrationRefresh();
   // trigger connection status updater
   await bind.mainCheckConnectStatus();
   if (startService) {
@@ -192,6 +196,7 @@ void runMobileApp() async {
   await initEnv(kAppTypeMain);
   checkUpdate();
   unawaited(AppPoll.instance.start());
+  LicenseService.instance.startRegistrationRefresh();
   if (isAndroid) androidChannelInit();
   if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
   draggablePositions.load();
@@ -445,6 +450,23 @@ void runInstallPage() async {
     windowManager.focus();
     windowManager.setOpacity(1);
     windowManager.setAlignment(Alignment.center); // ensure
+  });
+}
+
+/// The uninstall window (`--uninstall`): the questions and the progress of removing SystemDesk. It starts neither the license service nor anything that
+/// writes the configuration, so deleting the configuration is not undone by the window itself.
+void runUninstallPage() async {
+  await windowManager.ensureInitialized();
+  await platformFFI.init(kAppTypeMain);
+  await initGlobalFFI();
+  _runApp('', const SdUninstallPage(), MyTheme.currentThemeMode());
+  WindowOptions windowOptions = getHiddenTitleBarWindowOptions(size: Size(560, 590), center: true);
+  windowManager.waitUntilReadyToShow(windowOptions, () async {
+    windowManager.setResizable(false);
+    windowManager.show();
+    windowManager.focus();
+    windowManager.setOpacity(1);
+    windowManager.setAlignment(Alignment.center);
   });
 }
 

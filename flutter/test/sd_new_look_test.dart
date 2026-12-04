@@ -289,5 +289,20 @@ void main() {
       expect(find.textContaining('03:0'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets('a tab that was closed and opened again for the same computer starts at 0, not at the first connection', (tester) async {
+      SdLook.debugEnabled = true;
+      SdTabClock.debugSince('again', DateTime.now().subtract(const Duration(hours: 2, minutes: 33)));
+      Future<void> show() => tester.pumpWidget(_app(sdRemoteTabContent(tabKey: 'again', label: const Text('PC'), unread: const SizedBox.shrink(), tooltip: 'Direct')));
+      await show();
+      expect(find.textContaining('2:33:'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      SdTabClock.forget('again');
+      await show();
+      expect(find.textContaining('00:0'), findsOneWidget);
+      expect(find.textContaining('2:33'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      SdTabClock.forget('again');
+    });
   });
 }

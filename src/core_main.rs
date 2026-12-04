@@ -227,8 +227,20 @@ pub fn core_main() -> Option<Vec<String>> {
         {
             use crate::platform;
             if args[0] == "--uninstall" {
-                if let Err(err) = platform::uninstall_me(true) {
-                    log::error!("Failed to uninstall: {}", err);
+                // the uninstall window asks and removes (it is the flutter app started with this argument)
+                #[cfg(feature = "flutter")]
+                return Some(flutter_args);
+                #[cfg(not(feature = "flutter"))]
+                {
+                    if let Err(err) = platform::uninstall_me(true) {
+                        log::error!("Failed to uninstall: {}", err);
+                    }
+                    return None;
+                }
+            } else if args[0] == "--sd-wipe-config" {
+                // run by the elevated uninstall script: delete the configuration, keep the registration record
+                if let Some(dir) = args.get(1) {
+                    crate::sd_uninstall::wipe_config_cli(dir);
                 }
                 return None;
             } else if args[0] == "--update" {

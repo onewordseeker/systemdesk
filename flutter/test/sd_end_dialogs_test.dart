@@ -56,6 +56,13 @@ void main() {
       expect(kind('Connection failed due to inactivity'), SdEndKind.inactive);
     });
 
+    test('an address the ID server does not know: the address card, whether or not a request was accepted', () {
+      expect(kind('ID does not exist'), SdEndKind.notFound);
+      expect(kind('ID does not exist', accepted: false), SdEndKind.notFound);
+      expect(kind('ID does not exist', type: 'info'), isNull);
+      expect(kind('ID does not exist', title: 'Prompt'), isNull);
+    });
+
     test('every other message stays the plain box', () {
       expect(kind('Reset by the peer'), isNull);
       expect(kind('Remote desktop is offline'), isNull);
@@ -150,6 +157,42 @@ void main() {
       await tester.pumpWidget(_app(_dialog(SdEndKind.rejected, onReconnect: () => again++)));
       await tester.tap(find.byKey(const ValueKey('sd-end-primary')));
       expect(again, 1);
+    });
+  });
+
+  group('Address does not exist', () {
+    testWidgets('says that the SystemDesk address does not exist, with the address typed under it', (tester) async {
+      _size(tester);
+      await tester.pumpWidget(_app(_dialog(SdEndKind.notFound, name: '', who: '', duration: null)));
+      expect(find.text('SystemDesk address does not exist'), findsOneWidget);
+      expect(find.text('408 241 669'), findsNWidgets(2), reason: 'under the headline and in the Target ID box');
+      expect(find.text('No computer is registered with this address'), findsOneWidget);
+      expect(find.text('Not Found'), findsOneWidget);
+      expect(find.text('TARGET ID'), findsOneWidget);
+      expect(find.text('Not found'), findsOneWidget);
+      expect(find.text('No match'), findsOneWidget);
+      expect(find.text('?'), findsOneWidget, reason: 'there is no computer to take a letter from');
+      expect(find.text('Try Again'), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
+      expect(find.text('Reconnect'), findsNothing);
+      expect(find.text('DURATION'), findsNothing);
+      expect(find.text('E2E Encrypted'), findsNothing, reason: 'nothing was reached, so nothing is encrypted');
+    });
+
+    testWidgets('a name that happens to be known for the address is not shown', (tester) async {
+      _size(tester);
+      await tester.pumpWidget(_app(_dialog(SdEndKind.notFound, name: 'an-old-name', who: 'someone')));
+      expect(find.text('an-old-name'), findsNothing);
+      expect(find.text('SystemDesk address does not exist'), findsOneWidget);
+    });
+
+    testWidgets('Try Again connects once more, Close closes', (tester) async {
+      _size(tester);
+      final seen = <String>[];
+      await tester.pumpWidget(_app(_dialog(SdEndKind.notFound, onReconnect: () => seen.add('again'), onClose: () => seen.add('close'))));
+      await tester.tap(find.byKey(const ValueKey('sd-end-primary')));
+      await tester.tap(find.byKey(const ValueKey('sd-end-secondary')));
+      expect(seen, ['again', 'close']);
     });
   });
 

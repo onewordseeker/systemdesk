@@ -13,6 +13,29 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'server_profile.dart';
 import '../models/platform_model.dart';
 
+/// How long a confirmed registration stays fresh, and how long to wait before trying again after a failed attempt.
+const int kRegistrationFreshSeconds = 12 * 60 * 60;
+const int kRegistrationRetrySeconds = 15 * 60;
+
+/// How long the app waits for its own core (a call that never answers must not stop the registration).
+const Duration _kCoreWait = Duration(seconds: 20);
+
+/// Whether the registration with the licence server has to be sent again now: when it was never confirmed, was confirmed by another version
+/// of the app (the first start after an update), or the last confirmation is older than [kRegistrationFreshSeconds]; but not right after a
+/// failed attempt ([kRegistrationRetrySeconds]). Times are seconds since 1970; 0 = never.
+bool registrationRefreshDue({
+  required int nowSec,
+  required int lastOkSec,
+  required int lastTrySec,
+  required String lastVersion,
+  required String version,
+}) {
+  final stale = lastOkSec <= 0 || lastVersion != version || nowSec - lastOkSec >= kRegistrationFreshSeconds;
+  if (!stale) return false;
+  final failedLately = lastTrySec > lastOkSec && nowSec - lastTrySec < kRegistrationRetrySeconds;
+  return !failedLately;
+}
+
 /// A refusal from the license server with its machine-readable code (DEVICE_LIMIT, DEVICE_ALREADY_BOUND, ...).
 /// toString() is the plain message, so code that just prints the error keeps working.
 class LicenseException implements Exception {
@@ -262,6 +285,10 @@ class LicenseService {
   // Keys used in both SharedPreferences and bind config (cross-window).
   static const _kAuthTokenKey = 'sd_auth_token';
   static const _kDeviceIdKey = 'sd_device_id';
+  // when (seconds since 1970) and by which app version the registration was last confirmed by the server, and when it was last tried
+  static const _kRegAtKey = 'sd_reg_at';
+  static const _kRegVerKey = 'sd_reg_ver';
+  static const _kRegTryKey = 'sd_reg_try';
 
   Future<void> init() async {
     // SharedPreferences is only available in the main window on macOS
@@ -301,54 +328,10 @@ class LicenseService {
 
     // --- Device registration ---
     try {
-      final fingerprint = await _getHardwareFingerprint();
-      _fingerprint = fingerprint;
-      final platform = _getPlatform();
-
-      final headers = <String, String>{'Content-Type': 'application/json'};
-      if (_authToken != null) headers['Authorization'] = 'Bearer $_authToken';
-
-      final fields = <String, dynamic>{
-        'hardware_fingerprint': fingerprint,
-        'platform': platform,
-        ...await _identityFields(),
-      };
-      final details = await _registrationDetails();
-      if (details != null) fields['system_info'] = details;
-      Future<http.Response> register(int clockOffset) async => http
-          .post(
-            Uri.parse('$kLicenseApiUrl/api/devices/register'),
-            headers: {...headers, ...await _registrationSignature(fields, clockOffset)},
-            body: jsonEncode(fields),
-          )
-          .timeout(const Duration(seconds: 10));
-      var response = await register(0);
-      // a clock that is more than a minute off: the answer tells the server's time, so try once more with it
-      if (response.statusCode == 401) {
-        try {
-          final answer = jsonDecode(response.body) as Map<String, dynamic>;
-          final serverTime = answer['server_time'];
-          if (answer['code'] == 'CLOCK_SKEW' && serverTime is int) {
-            response = await register(serverTime - DateTime.now().millisecondsSinceEpoch ~/ 1000);
-          }
-        } catch (_) {}
-      }
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        _deviceId = data['device_id'] as String?;
-        if (_deviceId != null) {
-          await prefs?.setString(_kDeviceIdKey, _deviceId!);
-          bind.mainSetLocalOption(key: _kDeviceIdKey, value: _deviceId!);
-        }
-      } else if (response.statusCode == 403 && _authToken != null) {
-        // this device may not use the account (no free slot / linked to someone else): the server has already
-        // revoked this login, so drop it here too instead of waiting for the next check
-        final code = (jsonDecode(response.body) as Map<String, dynamic>)['code'];
-        if (code == 'DEVICE_LIMIT' || code == 'DEVICE_ALREADY_BOUND') await _signOutLocally();
-      }
+      await _registerNow(prefs);
     } catch (e) {
       debugPrint('LicenseService.init device registration error: $e');
+      _logRegistration('start: could not register ($e)');
       // Fall back to whatever we have cached.
       if (_deviceId == null) {
         _deviceId = prefs?.getString(_kDeviceIdKey);
@@ -358,6 +341,126 @@ class LicenseService {
         if (cached.isNotEmpty) _deviceId = cached;
       }
     }
+  }
+
+  /// Sends the registration of this device (hardware fingerprint, details, signature) and keeps the answer: the device id, and when and by
+  /// which version of the app it was confirmed ([startRegistrationRefresh] reads that). Returns the HTTP status; throws when the request
+  /// could not be made.
+  Future<int> _registerNow(SharedPreferences? prefs) async {
+    final fingerprint = await _getHardwareFingerprint();
+    _fingerprint = fingerprint;
+    final platform = _getPlatform();
+
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (_authToken != null) headers['Authorization'] = 'Bearer $_authToken';
+
+    final fields = <String, dynamic>{
+      'hardware_fingerprint': fingerprint,
+      'platform': platform,
+      ...await _identityFields(),
+    };
+    final details = await _registrationDetails();
+    if (details != null) fields['system_info'] = details;
+    Future<http.Response> register(int clockOffset) async => http
+        .post(
+          Uri.parse('$kLicenseApiUrl/api/devices/register'),
+          headers: {...headers, ...await _registrationSignature(fields, clockOffset)},
+          body: jsonEncode(fields),
+        )
+        .timeout(const Duration(seconds: 10));
+    var response = await register(0);
+    // a clock that is more than a minute off: the answer tells the server's time, so try once more with it
+    if (response.statusCode == 401) {
+      try {
+        final answer = jsonDecode(response.body) as Map<String, dynamic>;
+        final serverTime = answer['server_time'];
+        if (answer['code'] == 'CLOCK_SKEW' && serverTime is int) {
+          response = await register(serverTime - DateTime.now().millisecondsSinceEpoch ~/ 1000);
+        }
+      } catch (_) {}
+    }
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      _deviceId = data['device_id'] as String?;
+      if (_deviceId != null) {
+        await prefs?.setString(_kDeviceIdKey, _deviceId!);
+        bind.mainSetLocalOption(key: _kDeviceIdKey, value: _deviceId!);
+      }
+      bind.mainSetLocalOption(key: _kRegAtKey, value: '${DateTime.now().millisecondsSinceEpoch ~/ 1000}');
+      bind.mainSetLocalOption(key: _kRegVerKey, value: await _appVersion());
+    } else if (response.statusCode == 403 && _authToken != null) {
+      // this device may not use the account (no free slot / linked to someone else): the server has already
+      // revoked this login, so drop it here too instead of waiting for the next check
+      final code = (jsonDecode(response.body) as Map<String, dynamic>)['code'];
+      if (code == 'DEVICE_LIMIT' || code == 'DEVICE_ALREADY_BOUND') await _signOutLocally();
+    }
+    _logRegistration('server answered ${response.statusCode}');
+    return response.statusCode;
+  }
+
+  Timer? _registrationTimer;
+  bool _registrationRefreshing = false;
+
+  /// Main window only. The registration the server keeps for this device, and the "Registration check" the console shows from it, was only
+  /// sent by an app that found no saved device id; an installed app that already had one never sent it again, so the record kept the result of
+  /// its first (or an old, unsigned) registration for good. Here the app confirms its registration on its own: 20 seconds after it opens, then
+  /// every 30 minutes while it is open, whenever the last confirmation is older than 12 hours or was made by another version of the app
+  /// (the first start after an update). A failed attempt is retried after 15 minutes. It does not look at the saved device id, so nothing
+  /// the app saved earlier can stop it, and every wait on the app's core is bounded, so it cannot hang. Each step is written to the app's log.
+  void startRegistrationRefresh() {
+    _registrationTimer?.cancel();
+    Timer(const Duration(seconds: 20), _refreshRegistration);
+    _registrationTimer = Timer.periodic(const Duration(minutes: 30), (_) => _refreshRegistration());
+  }
+
+  Future<void> _refreshRegistration() async {
+    if (_registrationRefreshing) return;
+    _registrationRefreshing = true;
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final version = await _appVersion();
+      int saved(String key) => int.tryParse(bind.mainGetLocalOption(key: key)) ?? 0;
+      if (!registrationRefreshDue(
+        nowSec: now,
+        lastOkSec: saved(_kRegAtKey),
+        lastTrySec: saved(_kRegTryKey),
+        lastVersion: bind.mainGetLocalOption(key: _kRegVerKey),
+        version: version,
+      )) {
+        return;
+      }
+      bind.mainSetLocalOption(key: _kRegTryKey, value: '$now');
+      _logRegistration('refresh: sending (version $version)');
+      SharedPreferences? prefs;
+      try {
+        prefs = await SharedPreferences.getInstance();
+      } catch (_) {}
+      await _registerNow(prefs);
+    } catch (e) {
+      _logRegistration('refresh failed: $e');
+    } finally {
+      _registrationRefreshing = false;
+    }
+  }
+
+  Future<String> _appVersion() async {
+    try {
+      return (await bind.mainGetVersion().timeout(_kCoreWait)).trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// One line in the app's log file (never anything secret): why a registration did or did not happen.
+  void _logRegistration(String message) {
+    try {
+      final line = message.replaceAll(RegExp(r'[\r\n]+'), ' ');
+      unawaited(bind
+          .mainGetCommon(key: 'sd-reg-log:${line.length > 160 ? line.substring(0, 160) : line}')
+          .timeout(const Duration(seconds: 5))
+          .then((_) {}, onError: (_) {}));
+    } catch (_) {}
   }
 
   /// [peerId] = RustDesk id of the host this app is about to control. The backend uses it to merge the host's own
@@ -823,8 +926,10 @@ class LicenseService {
   /// The machine's details for the registration (version, system, processor, memory, user), read by the Rust core; null when it cannot say.
   Future<Map<String, dynamic>?> _registrationDetails() async {
     try {
-      final info = jsonDecode(await bind.mainGetCommon(key: 'sd-reg-info'));
+      final info = jsonDecode(await bind.mainGetCommon(key: 'sd-reg-info').timeout(_kCoreWait));
       return info is Map<String, dynamic> && info.isNotEmpty ? info : null;
+    } on TimeoutException {
+      rethrow; // the core did not answer: the registration is tried again later, not sent without its details
     } catch (_) {
       return null;
     }
@@ -836,10 +941,14 @@ class LicenseService {
       final ts = DateTime.now().millisecondsSinceEpoch ~/ 1000 + clockOffset;
       final random = Random.secure();
       final nonce = List.generate(8, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-      final signature = await bind.mainGetCommon(
-          key: 'sd-reg-sign:$ts|$nonce|${fields['hardware_fingerprint']}|${fields['platform']}|${fields['rustdesk_id'] ?? ''}|${fields['rustdesk_uuid'] ?? ''}');
+      final signature = await bind
+          .mainGetCommon(
+              key: 'sd-reg-sign:$ts|$nonce|${fields['hardware_fingerprint']}|${fields['platform']}|${fields['rustdesk_id'] ?? ''}|${fields['rustdesk_uuid'] ?? ''}')
+          .timeout(_kCoreWait);
       if (signature.isEmpty) return {};
       return {'X-SD-Timestamp': '$ts', 'X-SD-Nonce': nonce, 'X-SD-Signature': signature};
+    } on TimeoutException {
+      rethrow; // never send it unsigned just because the core was slow: the registration is tried again later
     } catch (_) {
       return {};
     }
@@ -852,9 +961,9 @@ class LicenseService {
       if (name.isNotEmpty) out['device_name'] = name;
     } catch (_) {}
     try {
-      final id = await bind.mainGetMyId();
+      final id = await bind.mainGetMyId().timeout(_kCoreWait);
       if (id.isNotEmpty) out['rustdesk_id'] = id;
-      final uuid = await bind.mainGetUuid();
+      final uuid = await bind.mainGetUuid().timeout(_kCoreWait);
       if (uuid.isNotEmpty) out['rustdesk_uuid'] = uuid;
     } catch (e) {
       debugPrint('LicenseService: could not read RustDesk id/uuid ($e)');

@@ -303,6 +303,9 @@ class SdTabClock extends StatefulWidget {
   @visibleForTesting
   static void debugSince(String tabKey, DateTime since) => _since[tabKey] = since;
 
+  /// a tab was closed: the next connection to the same computer counts from 0, not from the first one of the day
+  static void forget(String tabKey) => _since.remove(tabKey);
+
   @override
   State<SdTabClock> createState() => _SdTabClockState();
 }

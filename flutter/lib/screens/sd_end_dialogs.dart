@@ -13,8 +13,10 @@ import 'package:flutter_hbb/screens/sd_tone.dart';
 const String kSdClosedByPeer = 'Closed manually by the peer';
 const String kSdClosedByAdmin = 'Closed manually by web console';
 const String kSdClosedInactive = 'Connection failed due to inactivity';
+/// What the connection says when the ID server does not know the address that was typed (src/client.rs).
+const String kSdIdNotExist = 'ID does not exist';
 
-enum SdEndKind { ended, admin, inactive, rejected }
+enum SdEndKind { ended, admin, inactive, rejected, notFound }
 
 /// Which card a "Connection Error" box becomes, or null when it stays the plain box. The host sends the same words when it closes a running session
 /// and when it declines a request that is still waiting; what tells them apart is whether the request had been accepted ([accepted]).
@@ -27,6 +29,8 @@ SdEndKind? sdEndKindFor({required String type, required String title, required S
       return SdEndKind.admin;
     case kSdClosedInactive:
       return SdEndKind.inactive;
+    case kSdIdNotExist:
+      return SdEndKind.notFound;
   }
   return null;
 }
@@ -63,12 +67,18 @@ class SdSessionEndCard extends StatelessWidget {
     required this.secondary,
     required this.onPrimary,
     required this.onSecondary,
+    this.avatar,
+    this.bubbleIcon,
+    this.pillIcon,
   });
 
-  /// red (a request that was refused) or calm amber (a session that ended)
+  /// red (a request that was refused, an address that does not exist) or calm amber (a session that ended)
   final bool alert;
   final String name, who, state, pill, note, primary, secondary;
   final String? primaryIcon;
+  /// The letter in the square at the left (default: the first one of [name]), the icon in the round badge at the right (default: a cross for
+  /// a refusal, a broken link for an ended session) and the icon in the small label (default: a shield).
+  final String? avatar, bubbleIcon, pillIcon;
   final List<SdEndTile> tiles;
   final VoidCallback? onPrimary;
   final VoidCallback onSecondary;
@@ -86,7 +96,7 @@ class SdSessionEndCard extends StatelessWidget {
         decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(16), border: Border.all(color: c.cardLine)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            SdCmAvatar(name: name),
+            SdCmAvatar(name: avatar ?? name),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -109,7 +119,7 @@ class SdSessionEndCard extends StatelessWidget {
                 border: Border.all(color: ring.withOpacity(0.7)),
                 boxShadow: [BoxShadow(color: ring.withOpacity(0.22), spreadRadius: 4)],
               ),
-              child: SdIcon(alert ? SdIcons.close : SdIcons.unlink, size: 20, color: fg, stroke: 2),
+              child: SdIcon(bubbleIcon ?? (alert ? SdIcons.close : SdIcons.unlink), size: 20, color: fg, stroke: 2),
             ),
           ]),
           const SizedBox(height: 13),
@@ -124,7 +134,7 @@ class SdSessionEndCard extends StatelessWidget {
                 fill: alert ? c.redSoft : c.greenSoft,
                 line: alert ? c.redLine : c.greenLine,
                 fg: alert ? c.redTxt : c.greenTxt,
-                icon: SdIcons.shield,
+                icon: pillIcon ?? SdIcons.shield,
                 fontSize: 11.5,
                 weight: FontWeight.w500),
           ]),
@@ -245,11 +255,22 @@ class SdSessionEndDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rejected = kind == SdEndKind.rejected;
+    final notFound = kind == SdEndKind.notFound;
     final time = duration == null ? '--:--:--' : sdDurationText(duration!);
-    final idTile = SdEndTile(icon: SdIcons.monitor, value: peerId, label: tr(rejected ? 'Target ID' : 'SystemDesk ID'));
+    final idTile = SdEndTile(icon: SdIcons.monitor, value: peerId, label: tr(rejected || notFound ? 'Target ID' : 'SystemDesk ID'));
     final List<SdEndTile> tiles;
     final String state, note, pill;
     switch (kind) {
+      case SdEndKind.notFound:
+        state = tr('No computer is registered with this address');
+        pill = tr('Not Found');
+        note = tr('Check the address for a typing mistake, or ask the owner of the computer to read it again from the SystemDesk window.');
+        tiles = [
+          idTile,
+          SdEndTile(icon: SdIcons.alertCircle, value: tr('Not found'), label: tr('Status'), tone: SdEndTone.red),
+          SdEndTile(icon: SdIcons.search, value: tr('No match'), label: tr('Lookup')),
+        ];
+        break;
       case SdEndKind.rejected:
         state = tr('Connection rejected by remote host');
         pill = tr('Access Denied');
@@ -297,14 +318,18 @@ class SdSessionEndDialog extends StatelessWidget {
       onSubmit: onReconnect ?? onClose,
       onCancel: onClose,
       content: SdSessionEndCard(
-        alert: rejected,
-        name: _who,
-        who: name.isNotEmpty ? who : '',
+        alert: rejected || notFound,
+        // an address nobody has: the headline says so, the address typed is under it, and the badges ask a question instead of naming a computer
+        name: notFound ? tr('SystemDesk address does not exist') : _who,
+        who: notFound ? peerId : (name.isNotEmpty ? who : ''),
+        avatar: notFound ? '?' : null,
+        bubbleIcon: notFound ? SdIcons.search : null,
+        pillIcon: notFound ? SdIcons.unlink : null,
         state: state,
         pill: pill,
         tiles: tiles,
         note: note,
-        primary: tr(rejected ? 'Retry Request' : 'Reconnect'),
+        primary: tr(rejected ? 'Retry Request' : (notFound ? 'Try Again' : 'Reconnect')),
         primaryIcon: SdIcons.refresh,
         secondary: tr('Close'),
         onPrimary: onReconnect,

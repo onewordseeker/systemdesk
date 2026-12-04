@@ -2759,6 +2759,10 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    // the uninstall window: "sd-uninstall-start:keep|delete" and "sd-uninstall-status"
+    if let Some(answer) = crate::sd_uninstall::handle(&key) {
+        return answer;
+    }
     if key == "sd-check-update-now" {
         return crate::sd_update::check_now();
     }
@@ -2772,6 +2776,11 @@ pub fn main_get_common(key: String) -> String {
     }
     if let Some(fields) = key.strip_prefix("sd-reg-sign:") {
         return crate::sd_reg::sign(fields);
+    }
+    // one line about a registration attempt, from the app, for its log file
+    if let Some(note) = key.strip_prefix("sd-reg-log:") {
+        log::info!("SystemDesk registration: {}", note.chars().take(200).collect::<String>());
+        return String::new();
     }
     // the API server of this build and whether it is a test build, for the licence code in the window (nothing of it is written there)
     if key == "sd-api-server" {

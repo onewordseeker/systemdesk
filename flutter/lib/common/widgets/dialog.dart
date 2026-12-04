@@ -81,7 +81,8 @@ void changeIdDialog() {
   final rules = [
     RegexValidationRule('starts with a letter', RegExp(r'^[a-zA-Z]')),
     LengthRangeValidationRule(6, 16),
-    RegexValidationRule('allowed characters', RegExp(r'^[\w-]*$'))
+    RegexValidationRule('allowed characters', RegExp(r'^[\w-]*$')),
+    RegexValidationRule('lower-case letters only', RegExp(r'^[^A-Z]*$'))
   ];
 
   gFFI.dialogManager.show((setState, close, context) {
