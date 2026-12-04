@@ -75,6 +75,7 @@ extern "C" {
     ) -> Boolean;
 
     fn CGEventPost(tapLocation: CGEventTapLocation, event: *mut MyCGEvent);
+    fn CGEventSetIntegerValueField(event: *mut MyCGEvent, field: u32, value: i64);
     // Actually return CFDataRef which is const here, but for coding convenience, return *mut c_void
     fn TISGetInputSourceProperty(source: TISInputSourceRef, property: *const c_void)
         -> *mut c_void;
@@ -371,6 +372,7 @@ impl MouseControllable for Enigo {
                         scroll_direction,
                     );
 
+                    CGEventSetIntegerValueField(mouse_ev, EventField::EVENT_SOURCE_USER_DATA, ENIGO_INPUT_EXTRA_VALUE);
                     CGEventPost(CGEventTapLocation::HID, mouse_ev);
                     CFRelease(mouse_ev as *const std::ffi::c_void);
                 }
@@ -397,6 +399,7 @@ impl MouseControllable for Enigo {
                         scroll_direction,
                     );
 
+                    CGEventSetIntegerValueField(mouse_ev, EventField::EVENT_SOURCE_USER_DATA, ENIGO_INPUT_EXTRA_VALUE);
                     CGEventPost(CGEventTapLocation::HID, mouse_ev);
                     CFRelease(mouse_ev as *const std::ffi::c_void);
                 }
@@ -748,6 +751,7 @@ impl Enigo {
                         )
                     };
 
+                    CGEventSetIntegerValueField(mouse_ev, EventField::EVENT_SOURCE_USER_DATA, ENIGO_INPUT_EXTRA_VALUE);
                     CGEventPost(CGEventTapLocation::HID, mouse_ev);
                     CFRelease(mouse_ev as *const std::ffi::c_void);
                 }
