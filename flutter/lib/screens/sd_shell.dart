@@ -205,6 +205,18 @@ class SdTitleBrand extends StatelessWidget {
   }
 }
 
+/// What the title bar of the main window shows at the left: the logo alone (the name stands in the row under it). Like the icon it replaced, a click on it opens
+/// the window menu.
+class SdTitleLogo extends StatelessWidget {
+  const SdTitleLogo({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+        padding: EdgeInsets.only(left: 6),
+        child: SdWindowMenuIcon(child: Padding(padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6), child: SdMark(size: 26))),
+      );
+}
+
 /// The fill and the hairline under the title bar.
 class SdTitleBarBox extends StatelessWidget {
   const SdTitleBarBox({super.key, required this.child, this.cool = false});

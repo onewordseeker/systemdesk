@@ -663,7 +663,7 @@ class _DesktopTabState extends State<DesktopTab>
                           if (isMacOS) const SizedBox(width: 78),
                           // the host window says it is recording: on a Mac next to the three coloured buttons (on Windows it is the `tail`, next to Minimize)
                           if (isMacOS && tabType == DesktopTabType.cm) const SdHostRecTag(),
-                          if (!isMacOS && !kUseCompatibleUiMode) (tabType == DesktopTabType.cm ? const SdHostTitleBrand() : const SdTitleBrand()),
+                          if (!isMacOS && !kUseCompatibleUiMode) (tabType == DesktopTabType.cm ? const SdHostTitleBrand() : const SdTitleLogo()),
                         ]),
                       )
                     : Row(

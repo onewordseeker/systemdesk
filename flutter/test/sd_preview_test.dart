@@ -29,7 +29,7 @@ Future<void> _font(String family, List<(String, int)> files, String dir) async {
 /// the title bar of the main window, as the real one is put together
 Widget sdTitleBar() => SdTitleBarBox(
       child: Row(children: [
-        const SdTitleBrand(),
+        const SdTitleLogo(),
         const Spacer(),
         SdWinButton(glyph: SdGlyphs.minimise, onTap: () {}),
         SdWinButton(glyph: SdGlyphs.maximise, onTap: () {}),

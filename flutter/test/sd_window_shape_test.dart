@@ -119,6 +119,22 @@ void main() {
       expect(tabbar.contains('const SdHostTitleBrand()'), isTrue);
     });
 
+    test('the title bar of the main window shows the logo alone', () {
+      expect(tabbar.contains('const SdHostTitleBrand() : const SdTitleLogo()'), isTrue);
+    });
+
+    testWidgets('the logo of the title bar fits the bar and has no words beside it', (tester) async {
+      await tester.pumpWidget(_app(const Column(children: [SdTitleBarBox(child: Row(children: [SdTitleLogo()]))])));
+      final logo = tester.getRect(find.byType(SdMark));
+      final bar = tester.getRect(find.byType(SdTitleBarBox));
+      expect(logo.left, 14);
+      expect(logo.width, 26);
+      expect(logo.top, greaterThanOrEqualTo(bar.top));
+      expect(logo.bottom, lessThanOrEqualTo(bar.bottom));
+      expect(find.byType(Text), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     test('the runner takes the call, and makes the shape again when the window changes size or screen', () {
       expect(runner.contains('"setWindowRound"'), isTrue);
       expect(runner.contains('case WM_SIZE:'), isTrue);
