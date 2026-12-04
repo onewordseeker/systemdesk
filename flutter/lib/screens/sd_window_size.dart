@@ -27,6 +27,26 @@ const Size kSdMainWindowMinSize = Size(1146, 848);
 /// screen cannot hold would put part of the window out of reach).
 Size sdMainWindowMinFor(Size usable) => Size(min(kSdMainWindowMinSize.width, usable.width), min(kSdMainWindowMinSize.height, usable.height));
 
+/// The size the main window opens with on a screen whose usable part is [usable] (its first size, held up by the minimum): the uninstall window opens as big.
+Size sdOpeningWindowSizeFor(Size usable) {
+  final size = sdMainWindowSizeFor(usable), least = sdMainWindowMinFor(usable);
+  return Size(max(size.width, least.width), max(size.height, least.height));
+}
+
+/// [sdOpeningWindowSizeFor] the screen the window is on.
+Future<Size> sdOpeningWindowSize() async {
+  try {
+    final screen = (await window_size.getWindowInfo()).screen;
+    if (screen != null) {
+      final scale = isWindows ? screen.scaleFactor : 1.0;
+      return sdOpeningWindowSizeFor(Size(screen.visibleFrame.width / scale, screen.visibleFrame.height / scale));
+    }
+  } catch (e) {
+    debugPrint('Cannot read the size of the screen: $e');
+  }
+  return kSdMainWindowMinSize;
+}
+
 /// The room that stays round the window on a small screen.
 const double _kMargin = 24;
 

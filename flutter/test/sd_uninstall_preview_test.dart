@@ -36,7 +36,8 @@ void main() {
 
   for (final brightness in Brightness.values) {
     testWidgets('pictures of the uninstall window ${brightness.name}', (tester) async {
-      tester.view.physicalSize = const Size(560, 590);
+      // the visible part of the app's window as it opens (1146 x 848 less its invisible frame)
+      tester.view.physicalSize = const Size(1130, 840);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       final key = GlobalKey();
@@ -46,14 +47,14 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: ThemeData(brightness: brightness, fontFamily: 'Inter'),
-          home: SdUninstallWizard(backend: fake, onFinish: () {}, onClose: () {}, tick: const Duration(milliseconds: 100), settle: const Duration(milliseconds: 10)),
+          home: SdUninstallWizard(backend: fake, onFinish: () {}, onClose: () {}, onMinimize: () {}, tick: const Duration(milliseconds: 100), settle: const Duration(milliseconds: 10)),
         ),
       ));
 
       Future<void> shot(String name) async {
         await tester.pump(const Duration(milliseconds: 500));
         final boundary = key.currentContext!.findRenderObject() as RenderRepaintBoundary;
-        final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 1.5));
+        final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 1));
         final data = await tester.runAsync(() => image!.toByteData(format: ui.ImageByteFormat.png));
         _out.createSync(recursive: true);
         File('${_out.path}/uninstall-$name-${brightness.name}.png').writeAsBytesSync(data!.buffer.asUint8List());

@@ -460,8 +460,10 @@ void runUninstallPage() async {
   await platformFFI.init(kAppTypeMain);
   await initGlobalFFI();
   _runApp('', const SdUninstallPage(), MyTheme.currentThemeMode());
-  WindowOptions windowOptions = getHiddenTitleBarWindowOptions(size: Size(560, 590), center: true);
+  WindowOptions windowOptions = getHiddenTitleBarWindowOptions(size: kSdMainWindowMinSize, center: true);
   windowManager.waitUntilReadyToShow(windowOptions, () async {
+    // as big as the app's own window opens
+    await windowManager.setSize(await sdOpeningWindowSize());
     windowManager.setResizable(false);
     windowManager.show();
     windowManager.focus();

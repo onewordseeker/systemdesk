@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/screens/sd_uninstall_page.dart';
+import 'package:flutter_hbb/screens/sd_window_size.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // The uninstall window: Confirm -> Configuration -> Removing -> Finish, and what it asks of the app.
@@ -41,8 +42,8 @@ void main() {
     await _font('Inter', ['Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'Inter-Bold.ttf'], 'assets/fonts/');
   });
 
-  Future<_Fake> open(WidgetTester tester, {VoidCallback? onFinish, VoidCallback? onClose, Brightness brightness = Brightness.light}) async {
-    tester.view.physicalSize = const Size(560, 590);
+  Future<_Fake> open(WidgetTester tester, {VoidCallback? onFinish, VoidCallback? onClose, Brightness brightness = Brightness.light, Size size = const Size(1146, 848)}) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final fake = _Fake();
@@ -164,6 +165,68 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('SystemDesk could not be removed'), findsOneWidget);
   });
+
+  test('the window is as big as the app opens: 1146 x 848, or all of a smaller screen', () {
+    expect(sdOpeningWindowSizeFor(const Size(1920, 1040)), const Size(1146, 848));
+    expect(sdOpeningWindowSizeFor(const Size(1366, 728)), const Size(1146, 728));
+    expect(sdOpeningWindowSizeFor(const Size(1280, 680)), const Size(1146, 680));
+  });
+
+  testWidgets('the steps stand beside the page, from the first to the last', (tester) async {
+    await open(tester);
+    final rail = tester.getRect(find.byKey(const ValueKey('sd-uninstall-rail')));
+    expect(rail.left, 0);
+    expect(tester.getTopLeft(find.text('Uninstall SystemDesk?')).dx, greaterThan(rail.right));
+    var above = 0.0;
+    for (final label in ['Confirm', 'Configuration', 'Removing', 'Finish']) {
+      final at = tester.getTopLeft(find.text(label));
+      expect(at.dx, lessThan(rail.right), reason: label);
+      expect(at.dy, greaterThan(above), reason: label);
+      above = at.dy;
+    }
+    expect(find.text('Step 1 of 4'), findsOneWidget);
+    await tap(tester, 'sd-uninstall-next');
+    expect(find.text('Step 2 of 4'), findsOneWidget);
+  });
+
+  testWidgets('the window cannot be closed from its title bar while it removes', (tester) async {
+    var closed = 0;
+    final fake = await open(tester, onClose: () => closed++);
+    await tap(tester, 'sd-uninstall-next');
+    fake.statuses = ['running'];
+    await tap(tester, 'sd-uninstall-go');
+    await tap(tester, 'sd-uninstall-x');
+    expect(closed, 0);
+    expect(find.text('Step 3 of 4'), findsOneWidget);
+    fake.statuses = ['done'];
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Step 4 of 4'), findsOneWidget);
+    await tap(tester, 'sd-uninstall-x');
+    expect(closed, 1);
+  });
+
+  for (final size in const [Size(1146, 680), Size(1015, 600)]) {
+    testWidgets('every step fits or scrolls on a screen that only allows ${size.width.round()} x ${size.height.round()}', (tester) async {
+      final fake = await open(tester, size: size);
+      expect(tester.takeException(), isNull);
+      await tap(tester, 'sd-uninstall-next');
+      await tap(tester, 'sd-uninstall-delete-config');
+      expect(tester.takeException(), isNull);
+      fake.startAnswer = 'error:The operation was canceled by the user';
+      await tap(tester, 'sd-uninstall-go');
+      expect(tester.takeException(), isNull);
+      fake.startAnswer = 'running';
+      fake.statuses = ['running'];
+      await tap(tester, 'sd-uninstall-retry');
+      expect(tester.takeException(), isNull);
+      fake.statuses = ['done'];
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('sd-uninstall-finish')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('it draws without a layout error in the dark theme at every step', (tester) async {
     final fake = await open(tester, brightness: Brightness.dark);
