@@ -267,10 +267,28 @@ fn signature_is_valid(sums: &[u8], signature_hex: &str, public_key: &[u8; 32]) -
     sign::verify_detached(&signature, sums, &sign::PublicKey(*public_key))
 }
 
+/// Opens an installer so that nobody can change, rename or remove it while the handle is open (Windows; elsewhere an ordinary read
+/// handle). Reading, which starting it needs, stays allowed.
+fn open_unchangeable(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 0x0000_0001;
+        options.share_mode(FILE_SHARE_READ);
+    }
+    options.open(path)
+}
+
+#[cfg(test)]
 fn sha256_of_file(path: &std::path::Path) -> std::io::Result<String> {
+    sha256_of(&mut std::fs::File::open(path)?)
+}
+
+fn sha256_of(file: &mut std::fs::File) -> std::io::Result<String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
-    let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
@@ -346,27 +364,77 @@ pub fn release_is_signed(release_dir_url: &str) -> DownloadCheck {
 /// A debug build pointed at a local test server has no signed releases and is not checked.
 #[allow(dead_code)]
 pub fn check_download(release_dir_url: &str, file: &std::path::Path) -> DownloadCheck {
+    check_download_held(release_dir_url, file).0
+}
+
+/// `check_download` that also hands back the file, held unchangeable since before it was read: whoever starts the installer keeps it
+/// until it has started, so what runs is what was checked. The file is `Some` exactly when the check is `Good`.
+pub fn check_download_held(
+    release_dir_url: &str,
+    file: &std::path::Path,
+) -> (DownloadCheck, Option<std::fs::File>) {
+    let mut held = match open_unchangeable(file) {
+        Ok(f) => f,
+        Err(e) => {
+            return (
+                DownloadCheck::NotYet(format!("the file could not be opened: {e}")),
+                None,
+            )
+        }
+    };
     if is_local_test_url(release_dir_url) {
-        return DownloadCheck::Good;
+        return (DownloadCheck::Good, Some(held));
     }
     let (sums, signature) = match signed_list(release_dir_url) {
         Ok(both) => both,
-        Err(why) => return DownloadCheck::NotYet(why),
+        Err(why) => return (DownloadCheck::NotYet(why), None),
     };
     let name = file
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or_default()
         .to_owned();
-    let hash = match sha256_of_file(file) {
+    let hash = match sha256_of(&mut held) {
         Ok(h) => h,
-        Err(e) => return DownloadCheck::Bad(format!("the file could not be read: {e}")),
+        Err(e) => {
+            return (
+                DownloadCheck::Bad(format!("the file could not be read: {e}")),
+                None,
+            )
+        }
     };
     let signature = String::from_utf8_lossy(&signature).into_owned();
     match verify_release_file(&sums, &signature, &RELEASE_SIGNING_PUBLIC_KEY, &name, &hash) {
-        Ok(()) => DownloadCheck::Good,
-        Err(e) => DownloadCheck::Bad(e),
+        Ok(()) => (DownloadCheck::Good, Some(held)),
+        Err(e) => (DownloadCheck::Bad(e), None),
     }
+}
+
+/// The "Update" button: the downloaded file against the signed list of the release it came from (`download_url` is the file's own
+/// address). `Err` says why it must not be installed; a file that is wrong is removed. Blocks; the network part runs on a thread of
+/// its own, wherever it is called from.
+#[allow(dead_code)]
+pub fn check_manual_download(
+    download_url: &str,
+    file: &std::path::Path,
+) -> Result<std::fs::File, String> {
+    let release_dir_url = download_url.rsplit_once('/').map_or("", |(dir, _)| dir).to_owned();
+    let file = file.to_owned();
+    let outcome = std::thread::spawn(move || match check_download_held(&release_dir_url, &file) {
+        (DownloadCheck::Good, Some(held)) => Ok(held),
+        (DownloadCheck::Good, None) => Err("the file could not be held".to_owned()),
+        (DownloadCheck::NotYet(why), _) => Err(why),
+        (DownloadCheck::Bad(why), _) => {
+            std::fs::remove_file(&file).ok();
+            Err(why)
+        }
+    })
+    .join()
+    .unwrap_or_else(|_| Err("the check stopped unexpectedly".to_owned()));
+    if let Err(why) = &outcome {
+        hbb_common::log::error!("The downloaded update is not installed: {why}");
+    }
+    outcome
 }
 
 #[cfg(test)]
@@ -427,6 +495,29 @@ cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc *SystemDesk-1.5
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         std::fs::remove_file(&path).ok();
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_held_installer_cannot_be_changed_but_can_still_be_started() {
+        let path = std::env::temp_dir().join(format!("sd-held-test-{}.exe", std::process::id()));
+        let system = std::env::var("SystemRoot").unwrap();
+        std::fs::copy(std::path::Path::new(&system).join("System32").join("whoami.exe"), &path).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let held = open_unchangeable(&path).unwrap();
+        assert!(std::fs::write(&path, b"swapped").is_err(), "overwritten while held");
+        assert!(std::fs::remove_file(&path).is_err(), "removed while held");
+        assert!(std::fs::rename(&path, path.with_extension("old")).is_err(), "moved while held");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(std::process::Command::new(&path).output().unwrap().status.success(), "could not be started while held");
+        drop(held);
+        // the program that just ran may keep its file a moment
+        for _ in 0..50 {
+            if std::fs::remove_file(&path).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
 
     #[test]

@@ -2766,6 +2766,17 @@ pub fn main_get_common(key: String) -> String {
     if key == "sd-check-update-now" {
         return crate::sd_update::check_now();
     }
+    // the "Update" button asks before it offers to install: "" = the downloaded file is the signed one, otherwise why not
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if let Some(download_url) = key.strip_prefix("sd-check-download:") {
+        return match crate::updater::get_download_file_from_url(download_url) {
+            Some(file) => match crate::sd_update::check_manual_download(download_url, &file) {
+                Ok(_) => String::new(),
+                Err(why) => why,
+            },
+            None => "not a download of ours".to_owned(),
+        };
+    }
     // Wake on LAN: "sd-wol:<mac address>" -> "ok:<packets sent>" | "error:<reason>"
     if let Some(mac) = key.strip_prefix("sd-wol:") {
         return crate::sd_wol::send(mac);
@@ -2954,14 +2965,25 @@ pub fn main_set_common(_key: String, _value: String) {
                     // 1.4.0 does not support "--update"
                     // But we can assume that the new version supports it.
 
+                    // SystemDesk: only the file the signed list of its release promises is started, and it is held until it has
+                    // started. (macOS installs from what was unpacked, so it is checked before unpacking, below.)
+                    #[cfg(target_os = "windows")]
+                    let checked = crate::sd_update::check_manual_download(&_value, &new_version_file);
+                    #[cfg(not(target_os = "windows"))]
+                    let checked: Result<(), String> = Ok(());
+
                     #[cfg(any(target_os = "windows", target_os = "macos"))]
-                    match crate::platform::update_to(f) {
-                        Ok(_) => {
-                            log::info!("Update process is launched successfully!");
-                        }
-                        Err(e) => {
-                            log::error!("Failed to update to new version, {}", e);
-                            fs::remove_file(f).ok();
+                    if checked.is_ok() {
+                        let launched = crate::platform::update_to(f);
+                        drop(checked);
+                        match launched {
+                            Ok(_) => {
+                                log::info!("Update process is launched successfully!");
+                            }
+                            Err(e) => {
+                                log::error!("Failed to update to new version, {}", e);
+                                fs::remove_file(f).ok();
+                            }
                         }
                     }
                 }
@@ -2971,7 +2993,19 @@ pub fn main_set_common(_key: String, _value: String) {
             {
                 if let Some(new_version_file) = get_download_file_from_url(&_value) {
                     if let Some(f) = new_version_file.to_str() {
-                        crate::platform::macos::extract_update_dmg(f);
+                        match crate::sd_update::check_manual_download(&_value, &new_version_file) {
+                            Ok(_held) => crate::platform::macos::extract_update_dmg(f),
+                            Err(why) => {
+                                let data = HashMap::from([
+                                    ("name", "extract-update-dmg".to_owned()),
+                                    ("err", why),
+                                ]);
+                                let _res = flutter::push_global_event(
+                                    flutter::APP_TYPE_MAIN,
+                                    serde_json::ser::to_string(&data).unwrap_or_default(),
+                                );
+                            }
+                        }
                     } else {
                         // unreachable!()
                         log::error!("Failed to get the new version file path");

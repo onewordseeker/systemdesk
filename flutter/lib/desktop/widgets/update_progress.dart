@@ -221,17 +221,28 @@ class UpdateProgressState extends State<UpdateProgress> {
           _onError('The download file size is 0.');
         } else {
           setState(() {});
-          if (isMacOS) {
-            bind.mainSetCommon(
-                key: 'extract-update-dmg', value: widget.downloadUrl);
-            _isExtracting.value = true;
-          } else {
-            updateMsgBox();
-          }
+          _installIfSigned();
         }
       } else {
         setState(() {});
       }
+    }
+  }
+
+  /// SystemDesk: the downloaded file must be the one its release's signed list names, before anything is offered or unpacked.
+  Future<void> _installIfSigned() async {
+    _isExtracting.value = true;
+    final problem = await bind.mainGetCommon(
+        key: 'sd-check-download:${widget.downloadUrl}');
+    if (!mounted) return;
+    _isExtracting.value = false;
+    if (problem.isNotEmpty) {
+      _onError(problem);
+    } else if (isMacOS) {
+      bind.mainSetCommon(key: 'extract-update-dmg', value: widget.downloadUrl);
+      _isExtracting.value = true;
+    } else {
+      updateMsgBox();
     }
   }
 

@@ -265,10 +265,12 @@ fn check_update(manually: bool) -> ResultType<()> {
             let mut file = std::fs::File::create(&file_path)?;
             file.write_all(&file_data)?;
         }
+        // kept until the end: the checked installer cannot be swapped before it has started
         #[cfg(target_os = "windows")]
-        {
+        let _held = {
             let dir_url = update_url.replace("tag", "download");
-            match crate::sd_update::check_download(&dir_url, &file_path) {
+            let (check, held) = crate::sd_update::check_download_held(&dir_url, &file_path);
+            match check {
                 crate::sd_update::DownloadCheck::Good => {}
                 crate::sd_update::DownloadCheck::NotYet(why) => {
                     log::info!("Version {}: not installed now, {}", version, why);
@@ -279,7 +281,8 @@ fn check_update(manually: bool) -> ResultType<()> {
                     bail!("Version {} was refused: {}", version, why);
                 }
             }
-        }
+            held
+        };
         // We have checked if the `conns` is empty before, but we need to check again.
         // No need to care about the downloaded file here, because it's rare case that the `conns` are empty
         // before the download, but not empty after the download.
