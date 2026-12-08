@@ -2322,6 +2322,15 @@ setEnvTerminalAdmin() {
 
 // uri link handler
 bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
+  // The Enterprise portal's Connect link opens the viewer window, not a session of this app's own (src/sd_enterprise.rs).
+  // Only a Mac brings links here: on Windows the program that the browser starts hands them to the viewer itself.
+  final portal = uri?.toString() ?? uriString;
+  if (isMacOS &&
+      portal != null &&
+      RegExp(r'^[a-z]+://connect/?\?session_token=').hasMatch(portal)) {
+    bind.sendUrlScheme(url: portal);
+    return true;
+  }
   List<String>? args;
   if (cmdArgs != null && cmdArgs.isNotEmpty) {
     args = cmdArgs;

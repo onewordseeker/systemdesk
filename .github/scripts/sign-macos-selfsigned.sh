@@ -69,6 +69,11 @@ if [[ -f "$service_path" ]]; then
   codesign "${sign_args[@]}" "$service_path"
 fi
 
+viewer_path="$app_path/Contents/MacOS/SystemDeskViewer"
+if [[ -f "$viewer_path" ]]; then
+  codesign "${sign_args[@]}" "$viewer_path"
+fi
+
 codesign "${sign_args[@]}" --entitlements "$entitlements" "$app_path"
 codesign --verify --deep --strict --verbose=2 "$app_path"
 

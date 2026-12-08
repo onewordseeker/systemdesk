@@ -172,6 +172,12 @@ pub fn core_main() -> Option<Vec<String>> {
     }
     hbb_common::init_log(false, &log_name);
 
+    // the Enterprise portal's Connect link: the viewer window takes it, this process is done
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if args.first().is_some_and(|arg| crate::sd_enterprise::open_link(arg)) {
+        return None;
+    }
+
     // linux uni (url) go here.
     #[cfg(all(target_os = "linux", feature = "flutter"))]
     if args.len() > 0 && args[0].starts_with(&crate::get_uri_prefix()) {

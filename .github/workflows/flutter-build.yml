@@ -43,6 +43,7 @@ env:
   SCITER_RUST_VERSION: "1.75" # https://github.com/rustdesk/rustdesk/discussions/7503, also 1.78 has ABI change which causes our sciter version not working, https://blog.rust-lang.org/2024/03/30/i128-layout-update.html
   RUST_VERSION: "1.75" # sciter failed on m1 with 1.78 because of https://blog.rust-lang.org/2024/03/30/i128-layout-update.html
   MAC_RUST_VERSION: "1.81" # 1.81 is requred for macos, because of https://github.com/yury/cidre requires 1.81
+  SD_VIEWER_RUST_VERSION: "1.99.0" # sd-viewer/ is its own project: its web view library needs a newer Rust than the app does
   CARGO_NDK_VERSION: "3.1.2"
   SCITER_ARMV7_CMAKE_VERSION: "3.29.7"
   SCITER_NASM_DEBVERSION: "2.15.05-1"
@@ -435,6 +436,14 @@ jobs:
         with:
           name: ${{ matrix.job.arch == 'aarch64' && 'topmostwindow-artifacts-ARM64' || 'topmostwindow-artifacts-x64' }}
           path: "./rustdesk"
+
+      # the window that Connect on the Enterprise portal opens; the installers take every file of ./rustdesk
+      - name: Build the SystemDesk Viewer
+        shell: bash
+        run: |
+          rustup toolchain install ${{ env.SD_VIEWER_RUST_VERSION }} --profile minimal --target ${{ matrix.job.target }}
+          cargo +${{ env.SD_VIEWER_RUST_VERSION }} build --locked --release --target ${{ matrix.job.target }} --manifest-path sd-viewer/Cargo.toml
+          cp sd-viewer/target/${{ matrix.job.target }}/release/SystemDeskViewer.exe ./rustdesk/
 
       - name: Upload unsigned
         if: env.UPLOAD_ARTIFACT == 'true'
@@ -1018,6 +1027,13 @@ jobs:
           sed -i -e "s/osx_minimum_system_version = \"[0-9]*.[0-9]*\"/osx_minimum_system_version = \"${MIN_MACOS_VERSION}\"/" Cargo.toml
           sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_VERSION};/" flutter/macos/Runner.xcodeproj/project.pbxproj
           ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}
+
+      # the window that Connect on the Enterprise portal opens, next to the app's own program (the signing scripts sign it)
+      - name: Build the SystemDesk Viewer
+        run: |
+          rustup toolchain install ${{ env.SD_VIEWER_RUST_VERSION }} --profile minimal --target ${{ matrix.job.target }}
+          MACOSX_DEPLOYMENT_TARGET=12.3 cargo +${{ env.SD_VIEWER_RUST_VERSION }} build --locked --release --target ${{ matrix.job.target }} --manifest-path sd-viewer/Cargo.toml
+          cp sd-viewer/target/${{ matrix.job.target }}/release/SystemDeskViewer ./flutter/build/macos/Build/Products/Release/SystemDesk.app/Contents/MacOS/
 
       - name: create unsigned dmg
         if: env.UPLOAD_ARTIFACT == 'true'

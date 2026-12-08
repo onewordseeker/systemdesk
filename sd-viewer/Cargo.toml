@@ -1,0 +1,31 @@
+[package]
+name = "sd-viewer"
+version = "1.0.0"
+edition = "2021"
+description = "SystemDesk Viewer: the window that Connect on the Enterprise portal opens"
+publish = false
+
+[[bin]]
+name = "SystemDeskViewer"
+path = "src/main.rs"
+
+[dependencies]
+interprocess = "2.4.11"
+serde_json = "1.0.157"
+tao = "0.38.0"
+wry = "0.58.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"
+
+# its own project: built with a current Rust, not with the app's older one
+[workspace]
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_RemoteDesktop", "Win32_System_Threading"] }
+
+[build-dependencies]
+winresource = "0.1.34"
