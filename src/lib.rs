@@ -91,9 +91,6 @@ mod sd_thumbs;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 mod sd_wallpaper;
 mod sd_uninstall;
-// Connect on the Enterprise portal opens the viewer window shipped next to the app
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-mod sd_enterprise;
 mod ui_cm_interface;
 mod ui_interface;
 mod ui_session_interface;

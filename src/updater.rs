@@ -109,11 +109,6 @@ pub fn stop_auto_update() {
 /// Returns true when there are no active incoming or outgoing connections.
 /// Used to avoid updating while a remote session is in progress.
 pub fn has_no_active_conns() -> bool {
-    // an update would close the Enterprise viewer window in the middle of helping somebody
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    if crate::sd_enterprise::viewer_is_open() {
-        return false;
-    }
     let conns = crate::Connection::alive_conns();
     conns.is_empty() && has_no_controlling_conns()
 }
