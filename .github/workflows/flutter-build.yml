@@ -245,6 +245,29 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      # The windows-2022 image lost its unzip, and subosito/flutter-action unpacks the x64 SDK with `unzip -q -o <zip> -d <dir>`.
+      - name: Provide unzip
+        if: ${{ matrix.job.arch == 'x86_64' }}
+        shell: bash
+        run: |
+          shim="$RUNNER_TEMP/unzip-shim"
+          mkdir -p "$shim"
+          cat > "$shim/unzip" <<'EOF'
+          #!/usr/bin/env bash
+          zip=""; dir="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d) dir="$2"; shift 2 ;;
+              -*) shift ;;
+              *) zip="$1"; shift ;;
+            esac
+          done
+          mkdir -p "$dir"
+          exec "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$zip" -C "$dir"
+          EOF
+          chmod +x "$shim/unzip"
+          echo "$(cygpath -w "$shim")" >> "$GITHUB_PATH"
+
       - name: Install flutter
         id: flutter
         # arm64 builds with FLUTTER_WINDOWS_ARM_VERSION (>=3.44); x64 stays on FLUTTER_VERSION.
