@@ -1282,6 +1282,11 @@ pub fn get_local_option(key: &str) -> String {
         || key == keys::OPTION_ENABLE_WEBRTC
     {
         if v.is_empty() {
+            // SystemDesk: its server answers the UDP port test and passes UDP punches on, so this one is on unless
+            // the user switched it off.
+            if key == keys::OPTION_ENABLE_UDP_PUNCH && crate::sd_lock::active() {
+                return "Y".to_owned();
+            }
             if !is_public(&Config::get_rendezvous_server()) {
                 return "N".to_owned();
             }

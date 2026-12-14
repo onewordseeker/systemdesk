@@ -14,6 +14,8 @@
 #include <vector>
 #include <sddl.h>
 #include <memory>
+#include <lm.h>
+#pragma comment(lib, "netapi32.lib")
 
 extern "C" uint32_t get_session_user_info(PWSTR bufin, uint32_t nin, uint32_t id);
 
@@ -228,6 +230,19 @@ extern "C"
     bool is_windows_10_or_greater()
     {
         return IsWindows10OrGreater();
+    }
+
+    // Joined to a company (Active Directory) domain. A computer joined to Microsoft Entra ID only is not reported by this call.
+    BOOL is_domain_joined()
+    {
+        LPWSTR name = NULL;
+        NETSETUP_JOIN_STATUS status = NetSetupUnknownStatus;
+        if (NetGetJoinInformation(NULL, &name, &status) != NERR_Success)
+        {
+            return FALSE;
+        }
+        NetApiBufferFree(name);
+        return status == NetSetupDomainName ? TRUE : FALSE;
     }
 
     HANDLE LaunchProcessWin(LPCWSTR cmd, DWORD dwSessionId, BOOL as_user, BOOL show, DWORD *pDwTokenPid)

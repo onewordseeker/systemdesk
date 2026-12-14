@@ -111,6 +111,12 @@ const RESTART_REMOTE_DEVICE_GRACE: Duration = Duration::from_secs(5 * 60);
 pub const VIDEO_QUEUE_SIZE: usize = 120;
 const MAX_DECODE_FAIL_COUNTER: usize = 3;
 
+// SystemDesk: direct first, and the relay takes over within 2.5 to 4 seconds when a direct link cannot be made.
+const SD_DIRECT_ANSWER_MS: u64 = 2500; // for the server's answer to a direct try
+const SD_DIRECT_CONNECT_MS: u64 = 2500; // to make the direct link
+const SD_DIRECT_TOTAL_MS: u64 = 4000; // the link and its handshake together
+const SD_HANDSHAKE_MIN_MS: u64 = 1500; // what the handshake gets at least
+
 pub const LOGIN_MSG_PASSWORD_EMPTY: &str = "Empty Password";
 pub const LOGIN_MSG_PASSWORD_WRONG: &str = "Wrong Password";
 pub const LOGIN_MSG_2FA_WRONG: &str = "Wrong 2FA Code";
@@ -551,6 +557,9 @@ impl Client {
         if interface.is_force_relay()
             || (udp.0.is_none() && !has_webrtc_offerer)
             || !tcp_punch_allowed()
+            // SystemDesk: its server allows no TCP punch across the internet, so that second request would only be
+            // answered with a relay, which would win before the UDP punch had its chance.
+            || crate::sd_lock::active()
         {
             return fut.await;
         }
@@ -968,7 +977,13 @@ impl Client {
             .unwrap_or_default();
         let mut webrtc_sdp_answer = String::new();
         let mut pending_webrtc_ice = Vec::<String>::new();
+        let sd_direct_try = crate::sd_lock::active() && udp_nat_port > 0;
+        let mut sd_udp_answer = false;
         'punch_attempts: for i in 1..=3 {
+            // SystemDesk: no answer to the direct try, so ask again for the relay.
+            if sd_direct_try && i == 2 {
+                msg_out.mut_punch_hole_request().udp_port = 0;
+            }
             log::info!(
                 "#{} {} punch attempt with {}, id: {}",
                 i,
@@ -978,7 +993,12 @@ impl Client {
             );
             socket.send(&msg_out).await?;
             // below timeout should not bigger than hbbs's connection timeout.
-            let attempt_deadline = Instant::now() + Duration::from_millis((i * 3000) as u64);
+            let attempt_ms = if sd_direct_try && i == 1 {
+                SD_DIRECT_ANSWER_MS
+            } else {
+                (i * 3000) as u64
+            };
+            let attempt_deadline = Instant::now() + Duration::from_millis(attempt_ms);
             loop {
                 let remaining = attempt_deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
@@ -1021,6 +1041,7 @@ impl Client {
                             peer_addr = AddrMangle::decode(&ph.socket_addr);
                             feedback = ph.feedback;
                             webrtc_sdp_answer = ph.webrtc_sdp_answer;
+                            sd_udp_answer = crate::sd_lock::active() && ph.is_udp;
                             let s = udp.0.take();
                             if udp_nat_port > 0 && ph.is_udp && s.is_some() {
                                 if let Some(s) = s {
@@ -1378,7 +1399,9 @@ impl Client {
                 ipv6.0,
                 webrtc_for_connect,
                 webrtc_bridge_stop,
-                allow_tcp_punch,
+                // SystemDesk: a UDP answer is only reached over UDP; a TCP connect to it could be answered by
+                // something in between and win the race.
+                allow_tcp_punch && !sd_udp_answer,
                 &punch_type,
             )
             .await?,
@@ -1452,6 +1475,14 @@ impl Client {
                 connect_timeout = MIN;
             }
         }
+        // SystemDesk: with a relay to fall back to, a direct link gets 2.5 seconds.
+        if crate::sd_lock::active() && !relay_server.is_empty() {
+            connect_timeout = if udp_socket_nat.is_some() {
+                SD_DIRECT_CONNECT_MS
+            } else {
+                connect_timeout.min(SD_DIRECT_CONNECT_MS)
+            };
+        }
         log::info!("peer address: {}, timeout: {}", peer, connect_timeout);
         let start = std::time::Instant::now();
 
@@ -1472,7 +1503,7 @@ impl Client {
             direct_futures.push(
                 async move {
                     let (conn, kcp, typ) =
-                        udp_nat_connect(udp_socket_nat, "UDP", connect_timeout).await?;
+                        udp_nat_connect_in_window(udp_socket_nat, connect_timeout).await?;
                     Ok((conn, kcp, typ, true))
                 }
                 .boxed(),
@@ -1572,14 +1603,28 @@ impl Client {
             start.elapsed(),
             punch_type
         );
-        let res = Self::secure_connection(peer_id, signed_id_pk.clone(), key, &mut conn).await;
+        // SystemDesk: a direct link that does not complete the handshake in time is given up for the relay.
+        let sd_direct =
+            crate::sd_lock::active() && direct && typ != "WebRTC" && !relay_server.is_empty();
+        let res = if sd_direct {
+            let left = SD_DIRECT_TOTAL_MS
+                .saturating_sub(start.elapsed().as_millis() as u64)
+                .max(SD_HANDSHAKE_MIN_MS);
+            let handshake = Self::secure_connection(peer_id, signed_id_pk.clone(), key, &mut conn);
+            match timeout(left, handshake).await {
+                Ok(res) => res,
+                Err(_) => Err(anyhow!("no handshake on the direct link within {left} ms")),
+            }
+        } else {
+            Self::secure_connection(peer_id, signed_id_pk.clone(), key, &mut conn).await
+        };
         let pk: Option<Vec<u8>> = match res {
             Ok(pk) => pk,
-            Err(e) if typ == "WebRTC" && !relay_server.is_empty() => {
+            Err(e) if (typ == "WebRTC" && !relay_server.is_empty()) || sd_direct => {
                 // WebRTC won the race but identity/DTLS binding failed; fall back to a freshly
                 // coordinated relay instead of failing the whole attempt. The guard is dropped
                 // first so the bad pc is closed promptly.
-                log::warn!("WebRTC secure handshake failed ({}), falling back to relay", e);
+                log::warn!("{typ} secure handshake failed ({}), falling back to relay", e);
                 drop(webrtc_guard.take());
                 match Self::request_relay(
                     peer_id,
@@ -1612,7 +1657,7 @@ impl Client {
                     Err(relay_e) => {
                         interface.update_direct(Some(direct));
                         bail!(
-                            "WebRTC secure failed ({}); relay fallback also failed: {}",
+                            "{typ} secure failed ({}); relay fallback also failed: {}",
                             e,
                             relay_e
                         );
@@ -5569,6 +5614,19 @@ async fn test_udp_uat(
         final_port > 0
     );
     Ok(())
+}
+
+// SystemDesk: the punch and the connect together stay inside the window, then the relay takes over.
+async fn udp_nat_connect_in_window(
+    socket: Arc<UdpSocket>,
+    ms_timeout: u64,
+) -> ResultType<(Stream, Option<KcpStream>, &'static str)> {
+    if !crate::sd_lock::active() {
+        return udp_nat_connect(socket, "UDP", ms_timeout).await;
+    }
+    timeout(ms_timeout, udp_nat_connect(socket, "UDP", ms_timeout))
+        .await
+        .map_err(|_| anyhow!("no direct UDP link within {ms_timeout} ms"))?
 }
 
 #[inline]

@@ -149,6 +149,10 @@ async fn start_hbbs_sync_async() {
                     v["version"] = json!(crate::VERSION);
                     v["id"] = json!(id);
                     v["uuid"] = json!(crate::encode64(hbb_common::get_uuid()));
+                    #[cfg(windows)]
+                    if crate::platform::is_domain_computer() {
+                        v["domain_joined"] = json!(true);
+                    }
                     let macs = mac_addresses();
                     if !macs.is_empty() {
                         v["mac_addresses"] = json!(macs);

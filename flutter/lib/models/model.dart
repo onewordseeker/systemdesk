@@ -4793,6 +4793,9 @@ class FFI {
       case 'CONCURRENT_LIMIT':
         return 'The SystemDesk Connection was closed due to license limitation.\n'
             'Subscribe to our Personal, Professional and Business license plans to use SystemDesk without limitation.';
+      case 'COMMERCIAL_USE':
+        return 'This connection involves a computer used for business (Windows Server or a company network).\n'
+            'The Free plan is for personal use only: choose a paid plan to connect.';
       case 'SESSION_LIMIT_EXCEEDED':
         return 'Too many active app sessions (limit: 3). Sign out on another device first.';
       case 'SIGNED_OUT':

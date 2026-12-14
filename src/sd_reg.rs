@@ -51,6 +51,10 @@ pub fn sign(fields: &str) -> String {
 pub fn info() -> String {
     let mut out = crate::common::get_sysinfo();
     out["version"] = serde_json::json!(crate::VERSION);
+    #[cfg(windows)]
+    if crate::platform::is_domain_computer() {
+        out["domain_joined"] = serde_json::json!(true);
+    }
     out.to_string()
 }
 

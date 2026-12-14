@@ -526,6 +526,16 @@ class LicenseService {
         final version = (await bind.mainGetVersion()).trim();
         if (version.isNotEmpty) body['app_version'] = version;
       } catch (_) {}
+      // this computer's Windows edition and company-domain membership (business use is detected from them)
+      try {
+        final details = await _registrationDetails();
+        if (details != null) {
+          body['system_info'] = {
+            if (details['os'] != null) 'os': details['os'],
+            'domain_joined': details['domain_joined'] == true,
+          };
+        }
+      } catch (_) {}
       final response = await http
           .post(
             Uri.parse('$kLicenseApiUrl/api/sessions/start'),

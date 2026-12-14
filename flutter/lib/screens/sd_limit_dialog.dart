@@ -105,6 +105,8 @@ class LimitDialogBody extends StatelessWidget {
         return Icons.event_busy_rounded;
       case 'update':
         return Icons.system_update_alt_rounded;
+      case 'commercial':
+        return Icons.business_center_outlined;
       default:
         return Icons.timer_off_outlined;
     }

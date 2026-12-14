@@ -582,6 +582,7 @@ extern "C" {
     fn selectInputDesktop() -> BOOL;
     fn inputDesktopSelected() -> BOOL;
     fn is_windows_server() -> BOOL;
+    fn is_domain_joined() -> BOOL;
     fn is_windows_10_or_greater() -> BOOL;
     fn handleMask(
         out: *mut u8,
@@ -2219,6 +2220,11 @@ pub fn update_install_option(k: &str, v: &str) -> ResultType<()> {
 #[inline]
 pub fn is_win_server() -> bool {
     unsafe { is_windows_server() > 0 }
+}
+
+#[inline]
+pub fn is_domain_computer() -> bool {
+    unsafe { is_domain_joined() > 0 }
 }
 
 #[inline]
